@@ -104,6 +104,24 @@ work.
   during inspection. Assert exit status 0, `changed`, invalidated checks,
   null recovery, and no protected-state writes beyond the fixture's mutation.
 
+## Version and build guidance drift
+
+- **Owner:** Version and agent-skill distribution guidance in `docs/cli-json.md`,
+  `docs/deployment.md`, and the root `README.md`; build comments in
+  `.github/workflows/test.yml` and `cmd/sanho/main.go`.
+- **Impact:** Existing prose still describes the inspection skill layout as
+  unpublished, labels a v0.2.8 JSON example as current while source uses v0.2.9,
+  and attributes build stamping to `git describe`. The Git SHA comment names
+  an exact-commit development build without explaining the retained ldflags
+  mechanism. These statements do not change CLI behavior.
+- **Reason for deferral:** These independent wording issues predate the
+  development-channel retirement or concern unchanged diagnostic mechanisms.
+  Ordinary build and version contracts retain direct verification.
+- **Re-entry:** During distribution or version-documentation maintenance,
+  check the released skill contents and actual build wiring, then reconcile
+  the examples and comments with their owning contracts. Preserve the public
+  verbose version schema and explicit installation authority.
+
 Each entry must identify the finding, owner, reason for deferral, and concrete
 next action. Work required for current correctness or acceptance cannot be
 deferred. Promote epic-sized work to a TODO candidate or an adopted roadmap

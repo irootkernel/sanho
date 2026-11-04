@@ -61,11 +61,11 @@ guide; completion does not claim observed agent behavior or performance gains.
 - Objective: Build Sanho from an exact local commit, integrate its foreground
   executable with `~/.aquarium-dev`, and return verified candidate evidence to
   Aquarium while preserving production installation and native Git behavior.
-- Canonical Outcomes: [producer and verification targets](../../Makefile),
-  [runtime and build contract](../architecture.md),
-  [development deployment guidance](../deployment.md),
+- Canonical Outcomes: [historical producer and verification targets](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/Makefile),
+  [historical runtime and build contract](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/docs/architecture.md),
+  [historical development deployment guidance](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/docs/deployment.md),
   [verbose version contract](../cli-json.md),
-  [Aquarium consumer tests](../../test/aquariumdev)
+  [historical Aquarium consumer tests](https://github.com/irootkernel/sanho/tree/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/test/aquariumdev)
 - Dependencies: Aquarium's existing foreground producer contract and native
   development manager. EPIC-001 remains completed and is not reopened.
 - External mapping: Aquarium EPIC-002 / TASK-014 owns consumer integration
@@ -81,7 +81,9 @@ guide; completion does not claim observed agent behavior or performance gains.
 Master explicitly accepted Epic closeout after all three Tasks completed. This
 Epic delivered the producer, isolated and native-consumer verification,
 approved host integration, and return handoff. Completing it does not complete
-Aquarium TASK-014 or TASK-015.
+Aquarium TASK-014 or TASK-015. TASK-011 retires the development-channel
+integration while preserving this accepted historical outcome; the historical
+links above retain the pre-retirement source.
 
 ## EPIC-003: Structured diagnostics and sync inspection
 
@@ -133,6 +135,7 @@ of this closeout.
 | Task | Title | Status | Dependencies |
 |---|---|---|---|
 | TASK-005 | Correct Sanho skill recovery guidance for rejected sync and push outcomes | Completed | None |
+| TASK-011 | Remove aquarium-dev integration | Completed | None |
 
 TASK-005 checks Aquarium's Low review findings R8-06, R8-13, and R8-14 against
 current Sanho behavior. It clarifies the existing refresh authorization, the
@@ -140,3 +143,16 @@ distinct `sync --continue` refusals, and a failed application push after docs
 publication. Acceptance requires source guidance consistent with native CLI
 recovery, structural checks, and explicit reporting of unperformed agent
 scenarios. The review IDs are external findings, not Sanho roadmap IDs.
+
+## TASK-011: Remove aquarium-dev integration
+
+- Parent Epic: None (standalone task).
+- Objective: Remove aquarium-dev-only producer targets, tests, and current
+  guidance while preserving supported Sanho builds and public CLI contracts.
+- Requirements: Preserve historical release notes and accepted EPIC-002 work;
+  verify normal build and CLI behavior; report unsupported host detachment to
+  Aquarium as a remaining shared dependency without editing managed records.
+- Acceptance: Complete repository checks and the six-role Mulgae review pass;
+  source changes and host detachment gaps are reported separately to Aquarium.
+  Final Task acceptance remains a separate Master decision.
+- Dependencies: None. Shared-manager retirement remains owned by Aquarium.

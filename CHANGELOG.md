@@ -4,6 +4,11 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.2.10 - Unreleased
 
+### Removed
+
+- Remove aquarium-dev producer and consumer-check targets; use standard
+  checkout builds for local development.
+
 ## v0.2.9 - 2026-09-29
 
 ### Added

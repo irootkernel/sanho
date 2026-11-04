@@ -3,6 +3,7 @@
 package install_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,58 @@ func TestGoInstallProducesTheCLIBinary(t *testing.T) {
 	prefix, version, ok := strings.Cut(line, " ")
 	if !ok || prefix != "sanho" || version == "" || strings.Contains(version, " ") {
 		t.Fatalf("sanho output = %q, want %q", output, "sanho <version>\\n")
+	}
+}
+
+func TestMakeCLIBuildPreservesVersionOverrides(t *testing.T) {
+	const version = "v1.2.3"
+	const gitSHA = "0123456789abcdef0123456789abcdef01234567"
+	for _, testCase := range []struct {
+		name      string
+		linkFlags string
+		gitSHA    string
+	}{
+		{name: "version override"},
+		{
+			name:      "version and commit override",
+			linkFlags: `-ldflags "-X main.version=` + version + ` -X main.gitSHA=` + gitSHA + `"`,
+			gitSHA:    gitSHA,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			binary := filepath.Join(t.TempDir(), "sanho")
+			arguments := []string{"cli-build", "VERSION=" + version, "CLI_BINARY=" + binary}
+			if testCase.linkFlags != "" {
+				arguments = append(arguments, "LDFLAGS="+testCase.linkFlags)
+			}
+			build := exec.Command("make", arguments...)
+			build.Dir = repositoryRoot(t)
+			if output, err := build.CombinedOutput(); err != nil {
+				t.Fatalf("make cli-build failed: %v\n%s", err, output)
+			}
+
+			textSHA, jsonSHA := testCase.gitSHA, fmt.Sprintf("%q", testCase.gitSHA)
+			if testCase.gitSHA == "" {
+				textSHA, jsonSHA = "unknown", "null"
+			}
+			for _, outputCase := range []struct {
+				arguments []string
+				want      string
+			}{
+				{[]string{"version"}, "sanho " + version + "\n"},
+				{[]string{"version", "--json"}, fmt.Sprintf("{\"name\":\"sanho\",\"version\":%q}\n", version)},
+				{[]string{"version", "--verbose"}, fmt.Sprintf("sanho %s (git_sha %s)\n", version, textSHA)},
+				{[]string{"version", "--verbose", "--json"}, fmt.Sprintf("{\"name\":\"sanho\",\"version\":%q,\"git_sha\":%s}\n", version, jsonSHA)},
+			} {
+				output, err := exec.Command(binary, outputCase.arguments...).CombinedOutput()
+				if err != nil {
+					t.Fatalf("sanho %v failed: %v\n%s", outputCase.arguments, err, output)
+				}
+				if string(output) != outputCase.want {
+					t.Fatalf("sanho %v output = %q, want %q", outputCase.arguments, output, outputCase.want)
+				}
+			}
+		})
 	}
 }
 

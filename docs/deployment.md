@@ -38,22 +38,6 @@ make cli-build       # bin/sanho
 make cli-install
 ```
 
-For an Aquarium development candidate, run the producer from a clean local
-`main` checkout. The target archives committed bytes into a separate build
-directory and keeps its output and Go caches below the required absolute empty
-directory:
-
-```bash
-make aquarium-dev-describe
-make aquarium-dev-build AQUARIUM_DEV_OUTPUT=/absolute/empty/directory
-```
-
-The build prints one `aquarium-dev-artifact-manifest/v1` JSON object on stdout.
-Its executable is `bin/sanho`, built for Darwin arm64, with a version of the
-form `<CurrentVersion>-dev.<sha12>`. Use `sanho version --verbose --json` to
-compare the embedded version and full commit SHA with that manifest. Ordinary
-`sanho version` output remains unchanged.
-
 The source tree also distributes an optional `use-sanho` agent skill under
 `skills/use-sanho/` for AI coding agents. It is documentation, not a deployed
 artifact: installing the binary never installs or registers it.
@@ -66,98 +50,21 @@ Use a checkout until a revision containing the new layout is published;
 `v0.2.7` does not include the inspection reference. Copying source, releasing
 Sanho, installing the binary, and activating an agent skill are separate steps.
 
-## Use the Aquarium development channel
+## Retire an Aquarium development selection
 
-Aquarium can select a committed Sanho development build without replacing the
-production installation. Start with a clean local `main` checkout and use its
-absolute path for every manager command:
+The aquarium-dev producer targets and consumer verification are no longer
+supported. Use the checkout build above or a pinned Sanho release.
 
-```bash
-aquarium-dev diagnose --repository <absolute-sanho-checkout>
-aquarium-dev enroll \
-  --repository <absolute-sanho-checkout> \
-  --approve-enrollment \
-  --approve-hook
-aquarium-dev rebuild \
-  --repository <absolute-sanho-checkout> \
-  --approve-build
-aquarium-dev diagnose --repository <absolute-sanho-checkout>
-```
-
-Enrollment records the canonical checkout below `~/.aquarium-dev` and adds an
-Aquarium-owned marker block to its native `post-commit` hook. The manager
-preserves unrelated hook content. On local `main`, the hook admits the new
-commit and starts an asynchronous build request. The commit remains created if
-request admission or worker startup fails, and the hook reports the failure on
-stderr. Commits on other branches and detached HEAD do not request a build.
-
-The approved initial `rebuild` publishes an immutable generation at
-`~/.aquarium-dev/artifacts/sanho/<full-sha>/`. The `current/sanho` selector and
-stable `bin/sanho` entry point advance only after the manager validates the
-manifest, embedded identity, artifact boundary, and checksum. Compare the
-selected command with the launcher before using the candidate:
-
-```bash
-~/.aquarium-dev/bin/sanho version --verbose --json
-aquarium-dev sanho version --verbose --json
-```
-
-The launcher executes the selected generation, preserves an existing
-`CODEX_HOME` value, and prepends `~/.aquarium-dev/bin` to the child `PATH`. It
-does not read or change Codex configuration or credentials. The development
-selection does not replace the production Sanho binary or its state.
-
-Run `diagnose` after enrollment, rebuilds, and any interrupted manager command.
-For a foreground executable, a healthy result has matching checkout and current
-Git SHAs, an owned hook, no pending generation, and a validated current
-artifact. If the hook reports a worker failure or a queued request is known to
-remain, fix the reported producer or host condition and run an explicitly
-approved `rebuild`; a failed publication preserves the previously selected
-generation.
-Use the manager's reported recovery action for broken enrollment, hook, or
-selector state instead of editing files below `~/.aquarium-dev` by hand.
-
-## Verify with the Aquarium consumer
-
-The portable `make test-int` check does not opt into the native consumer. Run
-the explicit consumer check only with a disposable manager root and a clean,
-reviewed Aquarium checkout:
-
-```bash
-export SANHO_AQUARIUM_ROOT=/absolute/path/to/aquarium/aquarium
-export SANHO_AQUARIUM_REVISION=acef263e647445d1cf4107b241a20c41babe3c3e
-make aquarium-dev-realconsumer
-```
-
-The Make target checks the physical host, the effective Go target, the
-absolute-root shape, and the full lowercase revision shape before dispatching
-the Go test. The test then checks that the root exists, is a clean Git checkout
-at the requested revision, and contains the Aquarium CLI. It clones the
-current Sanho source into a temporary fixture, adds an ignored invalid source
-file to that original fixture, and enrolls the fixture with the Aquarium CLI.
-It verifies the committed SHA, executable checksum, embedded `sanho version
---verbose --json` identity, and the command and current selectors. It then asks
-the real manager to reject malformed, wrong-SHA, and checksum-mismatched
-manifests and checks that each failure leaves the selected generation and its
-bytes intact.
-Generation cleanup uses the manager's `cleanup` command and stays inside the
-temporary manager root. The external Aquarium checkout is read-only; Python
-is invoked with `-B` and `PYTHONDONTWRITEBYTECODE=1`.
-
-The manager gives each description and dry-run build probe a 30-second limit
-and gives a full validated build a separate 600-second limit. The Sanho
-consumer test measures the producer's description and build targets with a
-30-second bound, using a fresh output directory with fresh Go build and module
-caches for each build. It reports the native rebuild time separately, since
-that measurement also includes the manager's exact clone and immutable
-publication work.
-
-A Darwin arm64 check on Go 1.26.6 and Git 2.50.1 used
-per-output caches empty at the start of the producer build. It measured
-description in 54 ms, the cold producer build in 2.71 s, and the native
-consumer rebuild in 3.81 s. These numbers describe that older toolchain.
-Repeat the check after changing either checkout or toolchain; do not treat
-these timings as a release latency guarantee.
+Existing host selections require a separate retirement by Aquarium, which owns
+the shared manager and its state. Before retirement, identify the enrolled
+checkout and exact owned hook block, settle queued or active builds, and check
+whether a development command is still selected. Preserve foreign hook content,
+production binaries and state, paired skills, and other producers' selections.
+Use an Aquarium-supported ownership-checked detachment procedure; do not edit
+managed enrollment records or remove selected artifacts by hand. If that
+procedure is unavailable, report the remaining connection to Aquarium and keep
+host detachment explicitly incomplete. Source cleanup alone does not detach a
+host. Final shared-manager removal remains Aquarium's responsibility.
 
 ## Onboard a workspace
 
