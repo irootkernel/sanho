@@ -4,10 +4,14 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.2.10 - Unreleased
 
+### Changed
+
+- Align repository workflows and agent guidance with current Aquarium tooling.
+
 ### Removed
 
-- Remove aquarium-dev producer and consumer-check targets; use standard
-  checkout builds for local development.
+- Remove aquarium-dev producer and consumer-check targets; use checkout builds
+  and retire existing host selections through Aquarium-owned procedures.
 
 ## v0.2.9 - 2026-09-29
 
