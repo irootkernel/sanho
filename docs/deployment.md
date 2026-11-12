@@ -34,9 +34,53 @@ command -v sanho
 For checkout development:
 
 ```bash
+make toolchain-install
 make cli-build       # bin/sanho
 make cli-install
 ```
+
+## Project toolchains
+
+`mise.toml` owns exact Go and Python execution versions. `mise.lock` records
+archives and checksums for macOS and Linux on arm64 and amd64.
+`scripts/mise-bootstrap.txt` pins mise itself. The Go minimum in `go.mod`,
+module dependencies, and linter version remain separate contracts.
+
+| Command | Purpose |
+|---|---|
+| `make help` | List development commands without installing tools |
+| `make toolchain-install` | Install pinned mise, Go, and Python under `bin/.toolchains/` |
+| `make toolchain-check` | Show actual versions and resolved executable paths |
+| `make toolchain-check FORMAT=json` | Emit the successful identity report as JSON |
+| `make toolchain-update TOOL=go VERSION=1.27.5` | Change an exact language version and refresh its platform locks |
+| `./scripts/toolchain go test ./internal/buildinfo` | Run a selected Go command |
+| `./scripts/toolchain python /path/to/helper.py` | Run a documentation or release helper with pinned Python |
+
+For an upgrade, specify a patch version with the update command, inspect the
+`mise.toml` and `mise.lock` diff, run `make toolchain-install`, then run affected
+checks and the required repository gate. `TOOL` accepts `go` or `python`;
+ranges and `latest` are rejected. Updating versions does not install them or
+raise the minimum Go version. To revert, restore both files from the reviewed
+revision and install those versions again.
+
+Builds and tests never install tools or fall back to system interpreters.
+Missing or mismatched tools fail with recovery guidance on stderr. Each Go
+command exports its selected bin directory and `GOTOOLCHAIN=local` to children;
+`GOBIN` and `GOPATH` retain their normal installation meaning. Python commands
+ignore user Python paths and virtual environments. Personal mise configuration
+is excluded. Go commands require only Go; Python helpers require only Python.
+The full preparation suite also verifies the toolchain contract.
+
+Use the Python wrapper for Aquarium documentation and release scripts; do not
+edit the installed plugin or run its scripts through bare `python3`. The
+checked helpers use the standard library. Other external helpers retain their
+own package/environment requirements; missing packages require explicit setup.
+
+The installed Sanho binary needs no language runtime. CI uses shell checkout
+and these same installation commands, with no JavaScript Actions, TypeScript
+compiler, or JavaScript package manager. Rust and Ruby toolchains are not used.
+Tool installation changes only the ignored project directory, without changing
+the global shell or installing the Sanho product binary.
 
 The source tree also distributes an optional `use-sanho` agent skill under
 `skills/use-sanho/` for AI coding agents. It is documentation, not a deployed

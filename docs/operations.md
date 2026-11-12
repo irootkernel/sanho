@@ -1,5 +1,11 @@
 # Sanho Operations Guide
 
+For checkout work, use `make help` and the
+[project toolchain commands](deployment.md#project-toolchains). Run
+`make toolchain-check` before diagnosing compiler differences. Use
+`./scripts/toolchain python /path/to/helper.py` for documentation and release
+helpers, and the existing Make or Gaori command IDs for repository gates.
+
 This guide covers daily v0.2 operation and failure response. See
 [Deployment](deployment.md) for installation and removal,
 [Architecture](architecture.md) for contracts, and [Recovery](recovery.md) for

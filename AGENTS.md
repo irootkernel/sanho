@@ -116,7 +116,7 @@ improve a small change.
 
 #### Build, Test, and Development Commands
 
-- Require Go 1.27+ to build. Git is required at runtime; no minimum git version is enforced, though merge paths need git 2.38+ in practice.
+- `go.mod` owns the minimum Go version; `mise.toml` owns exact Go and Python execution versions and `mise.lock` locks their distributions. Run `make toolchain-install` explicitly, then `make toolchain-check`. Never use system Go or Python as a fallback. Use `./scripts/toolchain go ...` for selected Go commands and `./scripts/toolchain python /path/to/helper.py` for external documentation/release helpers. See `docs/deployment.md#project-toolchains` for upgrades. Git is required at runtime; merge paths need git 2.38+ in practice.
 - Build/install: `make cli-build` → `bin/sanho`; `make cli-install` (aliased by `make install`) installs it to Go's binary directory. `build-cli` and `install-cli` remain as compatibility aliases.
 - The complete `make test` verification runs `test-prepare`, `test-unit`, `test-int`, and `test-e2e` sequentially.
 - `test-prepare` runs generation, formatting, module verification, `docs-check`, `test-package-ownership`, `test-architecture`, vet, and lint. `test-unit` runs the unit packages with `-race`. `test-int` builds `bin/sanho`, passes it through `SANHO_CLI_BINARY`, and runs `test/cli/integration` and `test/docsync`. `test-e2e` drives the built binary through `test/cli/e2e` (the scenario matrix, process-level concurrency, and the guidance-closure suite) and runs the `go install` check in `test/install`.
@@ -159,7 +159,7 @@ improve a small change.
 ### Project-Specific Operating Rules
 
 - Treat `.podway/procedures/aquarium-*-v2.yaml` as this repository's authority for normal workflow evidence and routing.
-- Route long or noisy checks through the configured Gaori command IDs: `prepare`, `unit`, `integration`, `e2e`, and `all`. For a dynamically selected Go test, use `gaori --json run --parser go-test --tag go --tag unit -- go test <package> <test arguments>` and give narrower Make subtasks parser and phase tags matching their output.
+- Route long or noisy checks through the configured Gaori command IDs: `prepare`, `unit`, `integration`, `e2e`, and `all`. For a dynamically selected Go test, use `gaori --json run --parser go-test --tag go --tag unit -- ./scripts/toolchain go test <package> <test arguments>` and give narrower Make subtasks parser and phase tags matching their output.
 - Mulgae reviews require explicit user authorization. Approval of a `$aquarium:task-handler` plan counts as task-scoped authorization only when that plan explicitly includes the Mulgae review.
 - A full Mulgae review uses the configured `logic`, `security`, `maintainability`, `product`, `documentation`, and `testing` roles. Its objective states the task goal, authoritative requirements, relevant invariants, expected failure boundaries, and desired validation focus.
 - Do not commit, push, release, install binaries, or operate a real remote without explicit authorization.

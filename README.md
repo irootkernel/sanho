@@ -64,9 +64,15 @@ Git clients do not need to reproduce the shell's `PATH`.
 From a checkout:
 
 ```bash
+make toolchain-install # install pinned development tools locally
 make cli-build     # bin/sanho
 make install       # go install ./cmd/sanho
 ```
+
+Checkout development uses exact Go and Python versions from `mise.toml` and
+artifacts locked in `mise.lock`. These are separate from the minimum Go version
+in `go.mod` and module dependencies. System upgrades do not select a different
+compiler. See [toolchain commands](docs/deployment.md#project-toolchains).
 
 ### Optional: configure an AI coding agent
 

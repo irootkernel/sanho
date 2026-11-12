@@ -1,0 +1,9 @@
+# Exact execution versions. go.mod owns the minimum supported Go version.
+[tools]
+go = "1.27.4"
+python = "3.14.6"
+
+[settings]
+auto_install = false
+python.compile = false
+go.set_gobin = false

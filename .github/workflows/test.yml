@@ -21,16 +21,26 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          # `make cli-build` stamps the version from `git describe`, and
-          # the e2e suite runs the binary it produces.
-          fetch-depth: 0
+      - name: Checkout exact event commit without JavaScript actions
+        env:
+          CHECKOUT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git init .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth=$(printf 'x-access-token:%s' "$CHECKOUT_TOKEN" | base64 | tr -d '\n')
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $auth"
+          git fetch --no-recurse-submodules origin 'refs/heads/*:refs/remotes/origin/*' 'refs/tags/*:refs/tags/*' "$GITHUB_SHA"
+          git checkout --detach "$GITHUB_SHA"
+          unset CHECKOUT_TOKEN auth GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.27.x"
-          check-latest: true
+      - name: Install and inspect pinned toolchains
+        run: |
+          make toolchain-install
+          make toolchain-check FORMAT=json
 
       # Every suite spawns real `git`, and several assert on messages git
       # emits, so the identity and config have to be deterministic.

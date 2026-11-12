@@ -1,0 +1,126 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+runtime="$root/bin/.toolchains"
+config="$root/mise.toml"
+pin="$root/scripts/mise-bootstrap.txt"
+version=$(awk '$1 == "version" {print $2}' "$pin")
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=macos-arm64;;
+  Darwin-x86_64) platform=macos-x64;;
+  Linux-aarch64) platform=linux-arm64;;
+  Linux-x86_64) platform=linux-x64;;
+  *) echo 'Unsupported toolchain platform.' >&2; exit 1;;
+esac
+mise="$runtime/mise/$version/mise"
+die() {
+  local message="$*. Run make toolchain-install or make toolchain-check."
+  if [[ ${1:-} != '' && ${command:-} == check && ${format:-text} == json ]]; then
+    message=${message//\\/\\\\}
+    message=${message//\"/\\\"}
+    message=${message//$'\n'/\\n}
+    printf '{"status":"error","message":"%s"}\n' "$message"
+  fi
+  echo "Toolchain error: $*" >&2
+  exit 1
+}
+command=${1:-}
+format=${2:-text}
+checksum() { shasum -a 256 "$1" | awk '{print $1}'; }
+verify_mise() {
+  [[ -x "$mise" ]] || die "mise $version missing at $mise"
+  [[ $(checksum "$mise") == "$(awk -v p="$platform" '$1 == p {print $2}' "$pin")" ]] || die 'mise checksum mismatch'
+}
+# Ignore personal mise settings, plugins, hooks, and default Python packages.
+mise_cmd() {
+  env -i HOME="$runtime/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+    MISE_OVERRIDE_CONFIG_FILENAMES=mise.toml MISE_DATA_DIR="$runtime/data" \
+    MISE_CEILING_PATHS="$(dirname "$(dirname "$config")")" \
+    MISE_CACHE_DIR="$runtime/cache" MISE_STATE_DIR="$runtime/state" \
+    MISE_CONFIG_DIR="$runtime/config" MISE_SYSTEM_CONFIG_DIR="$runtime/system" \
+    MISE_YES=1 MISE_TRUSTED_CONFIG_PATHS="$(dirname "$config")" \
+    MISE_AUTO_INSTALL=false "$mise" -C "$(dirname "$config")" "$@"
+}
+expected() {
+  local value
+  value=$(mise_cmd config get --file "$config" "tools.$1")
+  [[ $value =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "exact patch version required for $1"
+  echo "$value"
+}
+select_tool() {
+  local tool=$1 want locked actual
+  want=$(expected "$tool")
+  mise_cmd config get --file "$(dirname "$config")/mise.lock" lockfile_version >/dev/null
+  locked=$(awk -v section="[[tools.$tool]]" '$0 == section {active=1; next} active && /^version = / {gsub(/"/, "", $3); print $3; active=0}' "$(dirname "$config")/mise.lock")
+  [[ $locked == "$want" ]] || die "$tool declaration $want differs from lock $locked"
+  selected="$runtime/data/installs/$tool/$want"
+  case "$tool" in
+    go)
+      executable="$selected/bin/go"
+      [[ -x "$executable" ]] || die "go $want missing at $executable"
+      actual=$(GOTOOLCHAIN=local GOROOT="$selected" "$executable" env GOVERSION)
+      [[ $actual == "go$want" ]] || die "go expected $want, observed $actual at $executable"
+      export GOTOOLCHAIN=local GOROOT="$selected" GOWORK=off
+      ;;
+    python)
+      executable="$selected/bin/python3"
+      [[ -x "$executable" ]] || die "python $want missing at $executable"
+      actual=$("$executable" -I -S -B -c 'import platform; print(platform.python_version())')
+      [[ $actual == "$want" ]] || die "python expected $want, observed $actual at $executable"
+      unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+      export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+      ;;
+  esac
+  export PATH="$selected/bin:$PATH"
+}
+case "${1:-}" in
+  install)
+    mkdir -p "$runtime"/{home,config,system,data,cache,state}
+    if [[ ! -f "$mise" ]]; then
+      scratch=$(mktemp -d /tmp/sanho-mise.XXXXXX)
+      trap 'rm -rf "$scratch"' EXIT
+      curl --fail --location --silent --show-error \
+        "https://github.com/jdx/mise/releases/download/v$version/mise-v$version-$platform" -o "$scratch/mise"
+      [[ $(checksum "$scratch/mise") == "$(awk -v p="$platform" '$1 == p {print $2}' "$pin")" ]] || die 'download checksum mismatch'
+      mkdir -p "$(dirname "$mise")"
+      chmod 755 "$scratch/mise"
+      cp "$scratch/mise" "$mise"
+    fi
+    verify_mise
+    expected go >/dev/null
+    expected python >/dev/null
+    mise_cmd install --locked
+    ;;
+  go|python)
+    tool=$1; shift
+    verify_mise
+    select_tool "$tool"
+    exec "$executable" "$@"
+    ;;
+  check)
+    verify_mise
+    select_tool go
+    go_path=$executable
+    select_tool python
+    exec "$executable" -I -S -B "$root/scripts/toolchain-check.py" "$config" "$go_path" "$mise" "${2:-text}"
+    ;;
+  update)
+    tool=${2:-}; requested=${3:-}
+    [[ $tool == go || $tool == python ]] || die 'TOOL must be go or python'
+    [[ $requested =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die 'VERSION must be an exact patch version'
+    verify_mise
+    scratch=$(mktemp -d /tmp/sanho-update.XXXXXX)
+    trap 'rm -rf "$scratch"' EXIT
+    cp "$config" "$scratch/original.toml"
+    cp "$root/mise.lock" "$scratch/original.lock"
+    cp "$config" "$scratch/mise.toml"
+    cp "$root/mise.lock" "$scratch/mise.lock"
+    config="$scratch/mise.toml"
+    (cd "$scratch"; mise_cmd lock "$tool@$requested" --platform macos-arm64,macos-x64,linux-x64,linux-arm64)
+    cmp -s "$scratch/original.toml" "$root/mise.toml" && cmp -s "$scratch/original.lock" "$root/mise.lock" || die 'configuration changed during update'
+    cp "$scratch/mise.toml" "$root/mise.toml"
+    cp "$scratch/mise.lock" "$root/mise.lock"
+    echo 'Version and lock updated. Run make toolchain-install, then the affected checks.'
+    ;;
+  *) echo 'Usage: scripts/toolchain {install|check [text|json]|update TOOL VERSION|go ARGS...|python ARGS...}' >&2; exit 2;;
+esac

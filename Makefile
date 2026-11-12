@@ -1,7 +1,30 @@
 SHELL := /bin/bash
 
-GO := go
+override GO := "$(CURDIR)/scripts/toolchain" go
 SANHO_HOME ?=
+.DEFAULT_GOAL := help
+FORMAT ?= text
+
+.PHONY: help toolchain-install toolchain-check toolchain-update test-toolchain
+help:
+	@echo 'toolchain-install  Install pinned mise, Go and Python locally'
+	@echo 'toolchain-check    Report versions and paths (FORMAT=json supported)'
+	@echo 'toolchain-update   Change TOOL=go|python VERSION=x.y.z and refresh locks'
+	@echo 'cli-build          Build bin/sanho with pinned Go'
+	@echo 'cli-install        Install Sanho (requires separate authorization)'
+	@echo 'test               Run preparation, unit, integration and e2e checks'
+
+toolchain-install:
+	@./scripts/toolchain install
+
+toolchain-check:
+	@./scripts/toolchain check "$(FORMAT)"
+
+toolchain-update:
+	@./scripts/toolchain update "$(TOOL)" "$(VERSION)"
+
+test-toolchain:
+	@./scripts/toolchain python scripts/toolchain_test.py
 
 CLI_CMD := ./cmd/sanho
 CLI_BINARY := bin/sanho
@@ -99,6 +122,7 @@ test:
 	$(MAKE) test-e2e
 
 test-prepare:
+	$(MAKE) test-toolchain
 	$(GO) generate ./...
 	$(GO) fmt ./...
 	$(GO) mod verify

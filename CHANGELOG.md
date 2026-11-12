@@ -4,6 +4,13 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.2.11 - Unreleased
 
+### Changed
+
+- Pin checkout Go and Python toolchains with mise and distribution locks;
+  add explicit installation, upgrade, and identity commands.
+- Use the pinned compiler for builds and child tests, and replace JavaScript
+  CI Actions with shell checkout and project toolchain commands.
+
 ## v0.2.10 - 2026-11-08
 
 ### Changed
