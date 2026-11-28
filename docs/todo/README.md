@@ -13,7 +13,11 @@ Task identity until it is explicitly adopted into the canonical roadmap.
 
 ## Adopted dossiers
 
-No adopted dossiers are currently active.
+- [EPIC-004: Aquarium cockpit observation](EPIC-004-aquarium-cockpit-observation.md)
+  defines the approved observation contract for Gul, the sequential
+  implementation Tasks, requirements, exclusions, and acceptance scenarios.
+  Consult the [roadmap](../roadmap/README.md#epic-004-aquarium-cockpit-observation)
+  for its lifecycle status.
 
 When a candidate is adopted with Tasks, retain its file here as the Epic's
 temporary dossier, identify the Epic in the dossier, register it in this

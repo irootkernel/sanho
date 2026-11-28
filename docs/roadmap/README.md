@@ -31,6 +31,7 @@ Epic.
 | [EPIC-001](#epic-001-sanho-skill-modernization-for-gpt-6-astra) | Sanho skill modernization for GPT-6 Astra | Completed |
 | [EPIC-002](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Integrate Sanho with the Aquarium development channel | Completed |
 | [EPIC-003](#epic-003-structured-diagnostics-and-sync-inspection) | Structured diagnostics and sync inspection | Completed |
+| [EPIC-004](#epic-004-aquarium-cockpit-observation) | Aquarium cockpit observation | Planned |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -129,6 +130,59 @@ verification guide retains those scenarios for later observation. Independent
 follow-ups remain in [deferred feedback](../deferred-feedback/README.md).
 No release, installation, activation, push, or real-remote operation is part
 of this closeout.
+
+## EPIC-004: Aquarium cockpit observation
+
+- Status: Planned
+- Objective: Give Gul, the Aquarium cockpit, a declared and poll-safe
+  read-only way to observe Sanho without depending on the working directory,
+  on human error text, or on undeclared read effects.
+- Detailed SOT: [Implementation dossier](../todo/EPIC-004-aquarium-cockpit-observation.md)
+- Dependencies: Existing CLI JSON documents, error codes, workspace discovery,
+  registry, and Git adapters. No new external service or runtime dependency.
+  Gul may read v0.2.10 output first; only its switch to the handshake, `-C`,
+  and background polling waits for this Epic (Gul gate K4). Until
+  TASK-015 ships, Gul runs `status` and every other read that opens the
+  registry only on an explicit user request; background polling of those
+  reads opens with TASK-015 (decision D34 of the specification below).
+- External mapping: The Gul repository (`irootkernel/gul`),
+  `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", commit
+  `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`, defines the CLI observation
+  profile, error-table rule, and tool registration this Epic implements.
+  Gul's own roadmap owns the consumer work; its identifiers are not Sanho
+  roadmap identifiers.
+- Scope: The declared read set with schema names, a static per-code error
+  table, field sensitivity, and declared read effects; `-C <path>` with one
+  workspace discovery implementation; the `sanho version --contract --json`
+  handshake; poll-safe reads; and consumer guidance. No daemon, Aquarium
+  envelope, context refs, refresh or mutation path for Gul, change to the
+  existing version documents, state migration, or release-version change.
+- Execution order: TASK-012, TASK-013, TASK-014, TASK-015, then TASK-016.
+
+| Task | Title | Status | Dependencies |
+|---|---|---|---|
+| TASK-012 | Define the cockpit observation contract | Planned | None |
+| TASK-013 | Add explicit target selection and converge workspace discovery | Planned | TASK-012 |
+| TASK-014 | Publish the contract handshake | Planned | TASK-013 |
+| TASK-015 | Make observation reads poll-safe | Planned | TASK-014 |
+| TASK-016 | Verify the contract end to end and update consumer guidance | Planned | TASK-015 |
+
+TASK-012 owns the contract text in the canonical documents, as explicitly
+marked planned sections, and changes no runtime behavior. Each later Task owns
+its focused tests and promotes only the contract it delivers. TASK-015 stops
+observation reads from creating the Sanho home, changing its mode, or
+repairing the registry, and updates the declared read effects together with
+the behavior it changes. TASK-016 performs the fresh-binary verification, the
+consumer and documentation handoff, and the complete repository gate.
+
+Gul pins Sanho by a lower bound only, `>= v0.2.10`. Every declared read
+document therefore stays additive-compatible in later releases; a breaking
+change needs a new schema major in the handshake and prior coordination with
+Gul. The dossier's ACO requirements and scenario matrix define acceptance
+evidence. Completing the member Tasks does not automatically complete the
+Epic; explicit acceptance and dossier closeout are still required. This
+registration authorizes planning, not implementation, publication, release,
+or installation.
 
 ## Standalone tasks
 
