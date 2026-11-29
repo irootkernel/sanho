@@ -28,10 +28,10 @@ Epic.
 
 | Epic | Title | Status |
 |---|---|---|
-| [EPIC-001](#epic-001-sanho-skill-modernization-for-gpt-6-astra) | Sanho skill modernization for GPT-6 Astra | Completed |
-| [EPIC-002](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Integrate Sanho with the Aquarium development channel | Completed |
-| [EPIC-003](#epic-003-structured-diagnostics-and-sync-inspection) | Structured diagnostics and sync inspection | Completed |
-| [EPIC-004](#epic-004-aquarium-cockpit-observation) | Aquarium cockpit observation | Planned |
+| EPIC-001 | [Sanho skill modernization for GPT-6 Astra](#epic-001-sanho-skill-modernization-for-gpt-6-astra) | Completed |
+| EPIC-002 | [Integrate Sanho with the Aquarium development channel](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Completed |
+| EPIC-003 | [Structured diagnostics and sync inspection](#epic-003-structured-diagnostics-and-sync-inspection) | Completed |
+| EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | Planned |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -62,10 +62,11 @@ guide; completion does not claim observed agent behavior or performance gains.
 - Objective: Build Sanho from an exact local commit, integrate its foreground
   executable with `~/.aquarium-dev`, and return verified candidate evidence to
   Aquarium while preserving production installation and native Git behavior.
-- Canonical Outcomes: [historical producer and verification targets](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/Makefile),
+- Canonical Outcomes: [verbose version contract](../cli-json.md)
+- Historical sources:
+  [historical producer and verification targets](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/Makefile),
   [historical runtime and build contract](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/docs/architecture.md),
   [historical development deployment guidance](https://github.com/irootkernel/sanho/blob/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/docs/deployment.md),
-  [verbose version contract](../cli-json.md),
   [historical Aquarium consumer tests](https://github.com/irootkernel/sanho/tree/857c8b2ea1ef81bbe2f61e2e2c0d4108422f565a/test/aquariumdev)
 - Dependencies: Aquarium's existing foreground producer contract and native
   development manager. EPIC-001 remains completed and is not reopened.
@@ -198,7 +199,7 @@ publication. Acceptance requires source guidance consistent with native CLI
 recovery, structural checks, and explicit reporting of unperformed agent
 scenarios. The review IDs are external findings, not Sanho roadmap IDs.
 
-## TASK-011: Remove aquarium-dev integration
+### TASK-011: Remove aquarium-dev integration
 
 - Parent Epic: None (standalone task).
 - Objective: Remove aquarium-dev-only producer targets, tests, and current
