@@ -66,7 +66,7 @@ func newSyncCmd() *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "sync",
+		Use:   syncCommand,
 		Short: "Reconcile local docs with the canonical repository",
 		Long: `Fetch canonical docs, three-way merge them with your local docs, and lay a
 base-update commit under your work.
@@ -85,7 +85,7 @@ clears the previous base, and clears the sync note.`,
 	}
 	cmd.Flags().BoolVar(&abort, "abort", false, "Undo an in-progress conflicted sync")
 	cmd.Flags().BoolVar(&proceed, "continue", false, "Complete the conflicted sync you have resolved and committed")
-	cmd.Flags().BoolVar(&inspect, "inspect", false, "Inspect local sync completion checks without changing workspace state")
+	cmd.Flags().BoolVar(&inspect, inspectFlagName, false, "Inspect local sync completion checks without changing workspace state")
 	cmd.Flags().StringVar(&rebaseOnto, "rebase-onto", "", "Reconcile against an explicit canonical commit (rewrite recovery)")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print machine-readable JSON")
 	return cmd

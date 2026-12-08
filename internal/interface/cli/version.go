@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 )
 
@@ -20,14 +22,24 @@ type verboseVersionJSON struct {
 }
 
 func newVersionCmd(info BuildInfo) *cobra.Command {
-	var asJSON, versionVerbose bool
+	var asJSON, versionVerbose, contract bool
 
 	cmd := &cobra.Command{
-		Use:   "version",
+		Use:   versionCommand,
 		Short: "Print the sanho version",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolved := withDefaults(info)
+			identity := versionJSON{Name: "sanho", Version: resolved.Version}
+			if contract {
+				if !asJSON {
+					return newArgumentError(errors.New("--contract requires --json"))
+				}
+				if cmd.Flags().Changed("verbose") || cmd.Root().PersistentFlags().Changed("verbose") {
+					return newArgumentError(errors.New("--contract is incompatible with --verbose or -v"))
+				}
+				return writeJSON(cmd.OutOrStdout(), newVersionContract(identity))
+			}
 			if asJSON {
 				if verbose || versionVerbose {
 					return writeCompactJSON(cmd.OutOrStdout(), verboseVersionJSON{
@@ -36,7 +48,7 @@ func newVersionCmd(info BuildInfo) *cobra.Command {
 						GitSHA:  optionalGitSHA(resolved.GitSHA),
 					})
 				}
-				return writeCompactJSON(cmd.OutOrStdout(), versionJSON{Name: "sanho", Version: resolved.Version})
+				return writeCompactJSON(cmd.OutOrStdout(), identity)
 			}
 			if verbose || versionVerbose {
 				sha := resolved.GitSHA
@@ -52,6 +64,7 @@ func newVersionCmd(info BuildInfo) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print machine-readable JSON")
 	cmd.Flags().BoolVarP(&versionVerbose, "verbose", "v", false, "Print the exact build commit")
+	cmd.Flags().BoolVar(&contract, "contract", false, "Print the cockpit observation contract with --json")
 	return cmd
 }
 

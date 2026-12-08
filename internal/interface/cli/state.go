@@ -63,7 +63,7 @@ func newStateCmd() *cobra.Command {
 	var all, asJSON bool
 
 	cmd := &cobra.Command{
-		Use:   "state",
+		Use:   stateCommand,
 		Short: "Show the registered projects and workspaces",
 		Long: `Print the cross-workspace registry (~/.sanho/state.json).
 
@@ -72,7 +72,7 @@ Inside a managed workspace the output is scoped to that workspace's project;
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runState(cmd, all, asJSON) },
 	}
-	cmd.Flags().BoolVar(&all, "all", false, "Print every project, not just this workspace's")
+	cmd.Flags().BoolVar(&all, allFlagName, false, "Print every project, not just this workspace's")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print machine-readable JSON")
 	return cmd
 }

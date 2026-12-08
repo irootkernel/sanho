@@ -73,7 +73,7 @@ type previewCanonical struct {
 func newPreviewCmd() *cobra.Command {
 	var opts previewOptions
 	cmd := &cobra.Command{
-		Use:   "preview",
+		Use:   previewCommand,
 		Short: "Show what a git push would publish",
 		Long: `Report the verdict a push of one branch would reach, without pushing.
 
@@ -96,7 +96,7 @@ gate on workspace state.`,
 			return runPreview(cmd, opts)
 		},
 	}
-	cmd.Flags().BoolVar(&opts.refresh, "refresh", false, "Fetch the canonical repository before deciding")
+	cmd.Flags().BoolVar(&opts.refresh, refreshFlagName, false, "Fetch the canonical repository before deciding")
 	cmd.Flags().StringVar(&opts.branch, "branch", "", "Preview this branch instead of the current one")
 	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Print machine-readable JSON")
 	return cmd

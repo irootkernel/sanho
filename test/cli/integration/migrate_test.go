@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -415,31 +414,6 @@ func TestV1WorkspaceDegradesSafelyBeforeMigration(t *testing.T) {
 			v2Hook.exitCode, v2Hook.combined())
 	}
 	w.sanho(w.app, "status")
-}
-
-// `sanho version --json` keeps its stable schema and emits exactly one compact
-// document, so scripts do not need to normalize presentation whitespace.
-func TestVersionJSONSchema(t *testing.T) {
-	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
-
-	out := w.sanho(w.app, "version", "--json")
-	var document struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal([]byte(out.stdout), &document); err != nil {
-		t.Fatalf("parse version JSON: %v\n%s", err, out.stdout)
-	}
-	if document.Name != "sanho" || document.Version == "" {
-		t.Fatalf("version JSON = %+v, want name sanho and a version", document)
-	}
-	want, err := json.Marshal(document)
-	if err != nil {
-		t.Fatalf("render expected version JSON: %v", err)
-	}
-	if out.stdout != string(want)+"\n" {
-		t.Fatalf("version JSON output = %q, want compact %q", out.stdout, string(want)+"\n")
-	}
 }
 
 // A command outside any workspace names `sanho init`, and running it

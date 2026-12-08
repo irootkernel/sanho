@@ -194,6 +194,8 @@ Source and ordinary release builds have no admitted commit, so `git_sha` is
 `null`; the human form says `git_sha unknown`. The non-verbose forms keep the
 two-field document and `sanho <version>` output unchanged.
 
+`sanho version --contract --json` prints the [contract handshake](#contract-handshake).
+
 The root `--verbose` flag and its `-v` shorthand select the same version
 diagnostic before or after the command name. These forms are equivalent:
 
@@ -708,12 +710,15 @@ Inspection does not introduce another value into the existing sync `status`
 vocabulary. File-content/patch viewing is not required by this Epic: tree OIDs
 and exact allowed/unexpected paths are the initial comparison evidence.
 
-## Cockpit observation contract (planned)
+<a name="cockpit-observation-contract-planned"></a>
+
+## Cockpit observation contract
 
 The [exact worktree target](architecture.md#exact-worktree-target) is available
 as `-C <path>` or `--directory <path>`. A JSON-capable command invoked with
-`--json` uses the native error envelope for target refusals. TASK-014 will
-deliver the handshake. TASK-015 will harden reads and add `siblings_status`.
+`--json` uses the native error envelope for target refusals.
+`sanho version --contract --json` reports `observation_reads_hardened: false`.
+Poll-safe reads and `siblings_status` are planned for TASK-015.
 
 The shared contract is Gul's [Aquarium interface set v1, Rev 1.5.0][gul-i4],
 `docs/aquarium-interfaces/README.md` at
@@ -771,8 +776,7 @@ Each read entry uses one `schema` and an explicit Rev 1.5.0 `target`. The
 handshake omits `route`, `variants`, `schemas`, and `selector`. The keys in
 `read_schemas[]` and `errors[]` are closed under R1-34, as are any future
 `read_schemas[].variants[]` entries. The build metadata is at the root.
-TASK-014 verifies that the declarations match the commands, flags, and codes
-in the binary.
+The declarations match the commands, flags, and error codes in the binary.
 
 TASK-014's `false` profile is for producer verification. It declares the
 bounded `cache` and `lock` effects, with home creation, mode enforcement,
@@ -788,12 +792,13 @@ polling closed. Registry-opening reads in the interim profile require an
 explicit request. See Gul §6.8 for cadence and backoff and §2.3 for the
 status change marker.
 
-`--contract` requires `--json` and is incompatible with `--verbose` or `-v`
-in either position. An invalid combination exits 1 with `invalid_arguments`
-and uses the standard error envelope when JSON was requested. The two
-existing version JSON selectors keep their compact output, field sets, and
-trailing LF. The declared schema IDs describe the native success documents
-and add no top-level `schema` key. The native error envelope is unchanged.
+`--contract` requires `--json` and is incompatible with an explicit `--verbose`
+or `-v` before or after `version`, including `--verbose=false`. An invalid
+combination exits 1 with `invalid_arguments` and uses the standard error
+envelope when JSON was requested. The two existing version JSON selectors
+keep their compact output, field sets, and trailing LF. The declared schema
+IDs describe the native success documents and add no top-level `schema` key.
+The native error envelope is unchanged.
 
 Gul uses the range `>= v0.2.10` without an upper bound. Strip at most one
 leading `v` and accept exactly three decimal integers, each either zero or

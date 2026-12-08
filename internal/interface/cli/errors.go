@@ -168,17 +168,10 @@ func (e *lockTimeoutError) Error() string { return e.hint }
 
 func (e *lockTimeoutError) Unwrap() error { return fsx.ErrLockTimeout }
 
-// argumentError is a failure cobra detected before the command could
-// run: an unparseable flag or a positional argument the command's own
-// Args rule rejected.
-//
-// It carries errInvalidArguments the way lockTimeoutError carries
-// ErrLockTimeout — Error is the line a user reads, Unwrap keeps the
-// machine code reachable — but the distinct type is doing a second job.
-// A command's RunE never returns one, because RunE is never reached in
-// this state. That is what lets Run write the envelope for it without
-// writing a second one over the envelope finishCommand already wrote
-// for an in-command `invalid_arguments` such as `sanho check --json`.
+// argumentError is an invocation refusal whose JSON envelope is owned by Run.
+// Cobra parse and Args failures, target validation, and direct returns from
+// version's RunE use this type. Return it directly so finishCommand does not
+// write a second envelope. Unwrap exposes the stable invalid_arguments code.
 type argumentError struct{ cause error }
 
 func (e *argumentError) Error() string {
@@ -300,6 +293,37 @@ const (
 	codeInternal              = "internal"
 	codeInspectionUnavailable = "inspection_unavailable"
 )
+
+type errorMetadata struct {
+	Code        string `json:"code"`
+	ExitCode    int    `json:"exit_code"`
+	ActionClass string `json:"action_class"`
+	Retryable   bool   `json:"retryable"`
+}
+
+const actionOperatorRepair = "operator_repair"
+
+// contractErrorMetadata lists the nominal exits in the published table's order.
+var contractErrorMetadata = [...]errorMetadata{
+	{codeNotInWorkspace, exitUser, "empty", false},
+	{codeV1Workspace, exitUser, "target_incompatible", false},
+	{codeRegistryLockTimeout, exitUser, "retry", true},
+	{codeCloneMissing, exitUser, actionOperatorRepair, false},
+	{codeConfigCorrupt, exitUser, actionOperatorRepair, false},
+	{codeBaseCorrupt, exitUser, actionOperatorRepair, false},
+	{codeTooLarge, exitUser, actionOperatorRepair, false},
+	{codeCanonicalUnreachable, exitUser, "unavailable", false},
+	{codeInspectionUnavailable, exitUser, "unavailable", false},
+	{codeInvalidArguments, exitUser, "fix_request", false},
+	{codeUnknownTarget, exitUser, "fix_request", false},
+	{codeInternal, exitInternal, actionOperatorRepair, false},
+	{codeSyncInProgress, exitUser, actionOperatorRepair, false},
+	{codeSyncRequired, exitUser, actionOperatorRepair, false},
+	{codeDocsDirty, exitUser, actionOperatorRepair, false},
+	{codeHistoryRewritten, exitUser, actionOperatorRepair, false},
+	{codeMarkersPresent, exitUser, actionOperatorRepair, false},
+	{codeBaseNotCorroborated, exitUser, actionOperatorRepair, false},
+}
 
 // machineErrorCode maps an error to its the guidance contract code. The order matters
 // where an error satisfies two sentinels: the more specific reading

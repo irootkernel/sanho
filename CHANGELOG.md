@@ -8,6 +8,8 @@ This file records concise shipped outcomes and the planned next stable release.
 
 - Add global `-C` / `--directory <path>` target selection for workspace
   commands and converge workspace discovery onto one shared path.
+- Add the `sanho version --contract --json` handshake with
+  `observation_reads_hardened: false`.
 
 ### Changed
 

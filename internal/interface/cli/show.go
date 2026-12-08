@@ -68,7 +68,7 @@ type showDocJSON struct {
 func newShowCmd() *cobra.Command {
 	var opts showOptions
 	cmd := &cobra.Command{
-		Use:   "show <commit>",
+		Use:   showCommand + " <commit>",
 		Short: "Show what a canonical commit publishes",
 		Long: `List the documents one canonical commit publishes.
 
@@ -85,8 +85,8 @@ configured docs root, the same way sanho diff and sanho log report them.`,
 			return runShow(cmd, opts, args[0])
 		},
 	}
-	cmd.Flags().BoolVar(&opts.refresh, "refresh", false, "Fetch the canonical repository before reading")
-	cmd.Flags().StringVar(&opts.docsPath, "path", "", "Print this document instead of listing the commit")
+	cmd.Flags().BoolVar(&opts.refresh, refreshFlagName, false, "Fetch the canonical repository before reading")
+	cmd.Flags().StringVar(&opts.docsPath, pathFlagName, "", "Print this document instead of listing the commit")
 	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Print machine-readable JSON")
 	return cmd
 }

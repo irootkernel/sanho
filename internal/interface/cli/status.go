@@ -107,14 +107,14 @@ func newStatusCmd() *cobra.Command {
 	var refresh, asJSON bool
 
 	cmd := &cobra.Command{
-		Use:   "status",
+		Use:   statusCommand,
 		Short: "Show this workspace's docs state against canonical",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runStatus(cmd, refresh, asJSON)
 		},
 	}
-	cmd.Flags().BoolVar(&refresh, "refresh", false, "Fetch the canonical repository before reporting")
+	cmd.Flags().BoolVar(&refresh, refreshFlagName, false, "Fetch the canonical repository before reporting")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print machine-readable JSON")
 	return cmd
 }

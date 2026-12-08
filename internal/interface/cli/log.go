@@ -108,7 +108,7 @@ type logSourceJSON struct {
 func newLogCmd() *cobra.Command {
 	var opts logOptions
 	cmd := &cobra.Command{
-		Use:   "log",
+		Use:   logCommand,
 		Short: "Show canonical docs history and where each change came from",
 		Long: `List canonical commits, newest first.
 
@@ -133,11 +133,11 @@ repository never matches either.`,
 			return runLog(cmd, opts)
 		},
 	}
-	cmd.Flags().BoolVar(&opts.refresh, "refresh", false, "Fetch the canonical repository before reading")
+	cmd.Flags().BoolVar(&opts.refresh, refreshFlagName, false, "Fetch the canonical repository before reading")
 	cmd.Flags().IntVarP(&opts.maxCount, "max-count", "n", defaultLogCount, "Maximum number of commits to list")
-	cmd.Flags().StringVar(&opts.docsPath, "path", "", "Limit to commits touching this docs path")
+	cmd.Flags().StringVar(&opts.docsPath, pathFlagName, "", "Limit to commits touching this docs path")
 	cmd.Flags().StringVar(&opts.repository, "repository", "", "Limit to publications from this application repository")
-	cmd.Flags().StringVar(&opts.workspace, "workspace", "", "Limit to publications from this workspace ID")
+	cmd.Flags().StringVar(&opts.workspace, workspaceFlagName, "", "Limit to publications from this workspace ID")
 	cmd.Flags().BoolVar(&opts.asJSON, "json", false, "Print machine-readable JSON")
 	return cmd
 }
