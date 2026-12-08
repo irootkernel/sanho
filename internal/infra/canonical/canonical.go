@@ -508,7 +508,7 @@ func (s *Store) detectBranch(ctx context.Context) (string, error) {
 
 // refExists reports whether ref resolves in the clone.
 func (s *Store) refExists(ctx context.Context, ref string) (bool, error) {
-	res, err := gitx.New(s.dir).RunExit(ctx, "rev-parse", "--verify", "--quiet", ref)
+	res, err := s.readRunner().RunExit(ctx, "rev-parse", "--verify", "--quiet", ref)
 	if err != nil {
 		return false, fmt.Errorf("canonical: resolve %s in %s: %w", ref, s.dir, err)
 	}
@@ -794,7 +794,7 @@ func (s *Store) Log(ctx context.Context, query LogQuery) ([]LogEntry, error) {
 	// failed the whole listing or, shaped deliberately, added an entry
 	// git never reported. This is the %x00 idiom appgit already uses to
 	// read whole messages out of git.
-	args := []string{"log", "-z", "--max-count=" + strconv.Itoa(query.MaxCount),
+	args := []string{"log", "--no-show-signature", "-z", "--max-count=" + strconv.Itoa(query.MaxCount),
 		"--format=%H%x00%T%x00%cI%x00%B"}
 	if len(query.Message) > 0 {
 		args = append(args, "--fixed-strings")
@@ -811,7 +811,7 @@ func (s *Store) Log(ctx context.Context, query LogQuery) ([]LogEntry, error) {
 	if query.Path != "" {
 		args = append(args, "--", query.Path)
 	}
-	res, err := gitx.New(s.dir).Run(ctx, args...)
+	res, err := s.readRunner().Run(ctx, args...)
 	if err != nil {
 		return nil, fmt.Errorf("canonical: read history of %s in %s: %w", s.branch, s.dir, err)
 	}
@@ -884,7 +884,7 @@ type Document struct {
 // failure: a mistyped candidate and a commit the clone has not fetched
 // yet look identical from here, and both are states the user acts on.
 func (s *Store) ResolveDocsCommit(ctx context.Context, rev string) (commit, tree string, err error) {
-	run := gitx.New(s.dir)
+	run := s.readRunner()
 	res, err := run.RunExit(ctx, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
 	if err != nil {
 		return "", "", fmt.Errorf("canonical: resolve %s in %s: %w", rev, s.dir, err)
@@ -909,7 +909,7 @@ func (s *Store) ResolveDocsCommit(ctx context.Context, rev string) (commit, tree
 // non-ASCII byte, and a documentation repository is exactly the kind
 // that has one.
 func (s *Store) ListTree(ctx context.Context, commit string) ([]TreeEntry, error) {
-	res, err := gitx.New(s.dir).Run(ctx, "ls-tree", "-r", "-z", "--long", commit)
+	res, err := s.readRunner().Run(ctx, "ls-tree", "-r", "-z", "--long", commit)
 	if err != nil {
 		return nil, fmt.Errorf("canonical: list documents of %s in %s: %w", commit, s.dir, err)
 	}
@@ -976,7 +976,7 @@ func parseTreeRecord(record string) (TreeEntry, error) {
 // a space.
 func (s *Store) ReadDocument(ctx context.Context, commit, path string) (Document, error) {
 	spec := commit + ":" + path
-	run := gitx.New(s.dir)
+	run := s.readRunner()
 
 	res, err := run.RunWithStdin(ctx, strings.NewReader(spec+"\n"), "cat-file", "--batch-check")
 	if err != nil {
@@ -1030,7 +1030,7 @@ func (s *Store) ReadDocument(ctx context.Context, commit, path string) (Document
 // the binary classification needs, and is why an oversized document can
 // be classified without being materialized.
 func (s *Store) sniffBinary(ctx context.Context, object string) (bool, error) {
-	res, err := gitx.New(s.dir, gitx.WithStdoutLimit(markers.BinarySniffSize)).
+	res, err := s.readRunner().WithOptions(gitx.WithStdoutLimit(markers.BinarySniffSize)).
 		Run(ctx, "cat-file", "blob", object)
 	if err != nil {
 		return false, err

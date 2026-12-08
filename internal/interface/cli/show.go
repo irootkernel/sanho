@@ -105,7 +105,7 @@ func runShow(cmd *cobra.Command, opts showOptions, rev string) error {
 	}
 
 	ctx := cmd.Context()
-	ws, err := requireV2Workspace(ctx)
+	ws, err := openObservationWorkspace(ctx)
 	if err != nil {
 		return finishCommand(cmd, nil, opts.asJSON, err)
 	}

@@ -2,7 +2,9 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -883,6 +885,51 @@ func TestRewrittenHistoryRecoveryPublishesWithoutARestampCommit(t *testing.T) {
 	}
 }
 
+func TestLogObservationSkipsSignatureVerification(t *testing.T) {
+	w := newWorld(t, map[string]string{"api.md": "canonical\n"})
+	w.initAndAdoptDocs()
+	clone := w.appPath(".git", "sanho", "canonical")
+	parent := w.canonicalHead()
+	tree := strings.TrimSpace(w.git(clone, "rev-parse", parent+"^{tree}").stdout)
+	commitFile := filepath.Join(w.binDir, "signed-commit")
+	writeFile(t, commitFile, fmt.Sprintf(`tree %s
+parent %s
+author Test Author <author@example.test> 1700000000 +0000
+committer Test Committer <committer@example.test> 1700000000 +0000
+gpgsig -----BEGIN PGP SIGNATURE-----
+ test signature
+ -----END PGP SIGNATURE-----
+
+canonical: signed fixture
+`, tree, parent))
+	signed := strings.TrimSpace(w.git(clone, "hash-object", "-w", "-t", "commit", commitFile).stdout)
+	ref := "refs/remotes/origin/main"
+	w.git(clone, "update-ref", ref, signed)
+	marker := filepath.Join(w.binDir, "gpg-called")
+	verifier := filepath.Join(w.binDir, "gpg")
+	t.Setenv("SANHO_TEST_GPG_MARKER", marker)
+	writeExecutable(t, verifier, "#!/bin/sh\ntouch \"$SANHO_TEST_GPG_MARKER\"\nexit 1\n")
+	w.git(clone, "config", "log.showSignature", "true")
+	w.git(clone, "config", "gpg.program", verifier)
+
+	out := w.run(w.app, "log", "--json")
+	requireAbsentObservationFile(t, marker)
+	if out.exitCode != 0 {
+		t.Fatalf("log failed: %s", out.combined())
+	}
+	var history struct {
+		Entries []struct{ Commit string } `json:"entries"`
+	}
+	parseObservationJSON(t, out.stdout, &history)
+	if len(history.Entries) != 2 || history.Entries[0].Commit != signed || history.Entries[1].Commit != parent {
+		t.Fatalf("expected both commit OIDs in history: %s", out.stdout)
+	}
+	w.git(clone, "log", "-1", "--format=%H", ref)
+	if !fileExists(t, marker) {
+		t.Fatal("Git did not invoke the verifier in the positive control")
+	}
+}
+
 // TestLogJSONSchema pins the reverse-traceability document: what
 // publication has always recorded in canonical commits, now readable.
 func TestLogJSONSchema(t *testing.T) {
@@ -1150,6 +1197,71 @@ func TestLogReportsAMissingClone(t *testing.T) {
 	requireContains(t, "log clone error envelope", out.stdout, `"code": "clone_missing"`)
 }
 
+func TestShowObservationDoesNotLazilyFetch(t *testing.T) {
+	w := newWorld(t, map[string]string{"api.md": "canonical\n"})
+	w.initAndAdoptDocs()
+	clone := w.appPath(".git", "sanho", "canonical")
+	head := w.advanceCanonical(map[string]string{"api.md": "new document bytes\n"}, "canonical: partial fixture")
+	blob := strings.TrimSpace(w.git(w.origin, "rev-parse", head+":api.md").stdout)
+	w.git(w.origin, "config", "uploadpack.allowFilter", "true")
+	w.git(clone, "config", "remote.origin.url", "file://"+w.origin)
+	w.git(clone, "config", "remote.origin.promisor", "true")
+	w.git(clone, "fetch", "--quiet", "--filter=blob:none", "origin", "refs/heads/main:refs/remotes/origin/main")
+	w.git(clone, "cat-file", "-e", head+"^{tree}")
+	if out := w.gitExit(clone, "--no-lazy-fetch", "cat-file", "-e", blob); out.exitCode == 0 {
+		t.Fatal("fixture blob is already cached")
+	}
+
+	writeExecutable(t, filepath.Join(w.binDir, "fetch-sentinel"), "#!/bin/sh\ntouch \"$SANHO_TEST_FETCH_MARKER\"\nexit 1\n")
+	w.git(clone, "config", "remote.origin.url", "ext::fetch-sentinel")
+	w.git(clone, "config", "protocol.ext.allow", "always")
+	t.Setenv("SANHO_TEST_FETCH_MARKER", filepath.Join(w.binDir, "fetch-control"))
+	w.gitExit(clone, "cat-file", "blob", blob)
+	if !fileExists(t, os.Getenv("SANHO_TEST_FETCH_MARKER")) {
+		t.Fatal("Git did not attempt a lazy fetch in the positive control")
+	}
+
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SANHO_TEST_REAL_GIT", realGit)
+	t.Setenv("SANHO_TEST_CANONICAL", clone)
+	writeExecutable(t, filepath.Join(w.binDir, "git"), `#!/bin/sh
+if [ "$PWD" = "$SANHO_TEST_CANONICAL" ]; then
+  case " $* " in
+    *" --no-lazy-fetch "*) ;;
+    *) printf '%s\n' "$*" >> "$SANHO_TEST_UNGUARDED_GIT" ;;
+  esac
+fi
+exec "$SANHO_TEST_REAL_GIT" "$@"
+`)
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{name: "tree"},
+		{name: "document", args: []string{"--path", "api.md"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := *w
+			fixture.t = t
+			fetchMarker := filepath.Join(w.binDir, tc.name+"-fetch")
+			unguarded := filepath.Join(w.binDir, tc.name+"-unguarded")
+			t.Setenv("SANHO_TEST_FETCH_MARKER", fetchMarker)
+			t.Setenv("SANHO_TEST_UNGUARDED_GIT", unguarded)
+			out := fixture.run(w.app, append([]string{"show", head, "--json"}, tc.args...)...)
+			requireAbsentObservationFile(t, fetchMarker)
+			if fileExists(t, unguarded) {
+				t.Fatalf("canonical Git calls lacked --no-lazy-fetch:\n%s", readFile(t, unguarded))
+			}
+			if out.exitCode != 1 {
+				t.Fatalf("show exit = %d for a missing blob: %s", out.exitCode, out.combined())
+			}
+		})
+	}
+}
+
 func TestShowJSONSchema(t *testing.T) {
 	w := newWorld(t, map[string]string{
 		"api.md":          "canonical api\n",
@@ -1225,11 +1337,9 @@ func TestShowReadsWhatRewriteRecoveryNeeds(t *testing.T) {
 	rewritten := w.rewriteCanonical(map[string]string{
 		"handbook.md": "an entirely new canonical\n",
 	}, "canonical: rewritten history")
-	w.sanho(w.app, "log", "--refresh")
-
 	// `sanho diff` refuses here: it needs a usable base, and this is the
 	// state that has none. Show must not.
-	listing := w.sanho(w.app, "show", rewritten)
+	listing := w.sanho(w.app, "show", rewritten, "--refresh")
 	requireContains(t, "rewrite candidate listing", listing.stdout, "handbook.md")
 
 	body := w.sanho(w.app, "show", rewritten, "--path", "handbook.md")

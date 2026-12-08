@@ -179,7 +179,7 @@ func runLog(cmd *cobra.Command, opts logOptions) error {
 	}
 
 	ctx := cmd.Context()
-	ws, err := requireV2Workspace(ctx)
+	ws, err := openObservationWorkspace(ctx)
 	if err != nil {
 		return finishCommand(cmd, nil, opts.asJSON, err)
 	}
