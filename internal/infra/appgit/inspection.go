@@ -39,17 +39,9 @@ func (r *Repo) admitWorktreeRead(ctx context.Context, run *gitx.Runner) error {
 	}
 	r.inspection.mu.Lock()
 	defer r.inspection.mu.Unlock()
-	res, err := r.git.Run(ctx, "config", "--null", "--list", "--includes")
+	configuration, err := r.git.EffectiveConfig(ctx)
 	if err != nil {
 		return fmt.Errorf("appgit: read inspection configuration: %w", err)
-	}
-	configuration := make(map[string]string)
-	for _, record := range strings.Split(string(res.Stdout), "\x00") {
-		if record == "" {
-			continue
-		}
-		key, value, _ := strings.Cut(record, "\n")
-		configuration[key] = value
 	}
 	if r.inspection.configuration != nil && !maps.Equal(r.inspection.configuration, configuration) {
 		return fmt.Errorf("%w: effective configuration changed during inspection", gitx.ErrInspectionPolicyUnavailable)

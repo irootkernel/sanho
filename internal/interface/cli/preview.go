@@ -85,7 +85,7 @@ The verdict is decided against the last fetched canonical snapshot;
 of a stale snapshot predicts what would happen against that snapshot,
 not what a later fetch will find.
 
-Preview writes nothing and exits 0 whenever it reached a verdict,
+Preview may write cache data in the private clone. It exits 0 when it reaches a verdict,
 including one that says the push would be rejected. Use sanho check to
 gate on workspace state.`,
 		Args: cobra.NoArgs,
@@ -104,7 +104,7 @@ gate on workspace state.`,
 
 func runPreview(cmd *cobra.Command, opts previewOptions) error {
 	ctx := cmd.Context()
-	ws, err := requireV2Workspace(ctx)
+	ws, err := openObservationWorkspace(ctx)
 	if err != nil {
 		return finishCommand(cmd, nil, opts.asJSON, err)
 	}

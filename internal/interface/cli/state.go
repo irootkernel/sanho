@@ -89,11 +89,11 @@ func runState(cmd *cobra.Command, all, asJSON bool) error {
 		}
 	}
 
-	file, err := openRegistry()
+	home, err := resolveHome()
 	if err != nil {
 		return finishCommand(cmd, nil, asJSON, err)
 	}
-	state, err := file.ReadCompatible(ctx)
+	state, _, err := registry.Observe(ctx, home)
 	if err != nil {
 		return finishCommand(cmd, nil, asJSON, registryError(err))
 	}
@@ -114,7 +114,7 @@ func runState(cmd *cobra.Command, all, asJSON bool) error {
 		scope = ws.config.Project
 	}
 
-	document := stateJSON{Home: file.HomeDir(), Scope: scope}
+	document := stateJSON{Home: home, Scope: scope}
 	document.Projects = collectProjects(ctx, state, scope, ws, inWorkspace)
 	document.Workspaces = collectWorkspaces(state, scope)
 

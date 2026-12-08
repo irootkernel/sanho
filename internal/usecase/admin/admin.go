@@ -70,8 +70,19 @@ type StatePort interface {
 type RegistryPort interface {
 	// Siblings lists the project's other registered workspaces, i.e.
 	// every entry except the one keyed by this workspace.
-	Siblings(ctx context.Context) ([]SiblingEntry, error)
+	Siblings(ctx context.Context) ([]SiblingEntry, SiblingAvailability)
 }
+
+type SiblingAvailability string
+
+const (
+	SiblingsPrimary     SiblingAvailability = ""
+	SiblingsBackup      SiblingAvailability = "registry_backup"
+	SiblingsUnreadable  SiblingAvailability = "registry_unreadable"
+	SiblingsLockTimeout SiblingAvailability = "registry_lock_timeout"
+)
+
+func (s SiblingAvailability) Known() bool { return s == SiblingsPrimary || s == SiblingsBackup }
 
 // SiblingEntry is one registry row before its relations are computed.
 type SiblingEntry struct {
@@ -176,7 +187,8 @@ type StatusReport struct {
 	SyncReadiness      Readiness
 	PullReadiness      Readiness
 	// Siblings are other registered workspaces of the project.
-	Siblings []SiblingRow
+	Siblings      []SiblingRow
+	SiblingStatus SiblingAvailability
 }
 
 // SiblingRow is one registry entry rendered against this clone.
@@ -252,7 +264,9 @@ func (q *StatusQuery) Run(ctx context.Context) (StatusReport, error) {
 	if report.Head != "" && hasBase {
 		q.fillRelation(ctx, &report, base)
 	}
-	if siblings, err := q.Registry.Siblings(ctx); err == nil {
+	siblings, availability := q.Registry.Siblings(ctx)
+	report.SiblingStatus = availability
+	if availability.Known() {
 		report.Siblings = q.siblingRows(ctx, siblings, base, hasBase, report.Head)
 	}
 	return report, nil

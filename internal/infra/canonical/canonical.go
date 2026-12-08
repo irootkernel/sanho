@@ -118,9 +118,10 @@ const (
 // Store is a handle on the private bare clone at
 // <git-common-dir>/sanho/canonical.
 type Store struct {
-	dir    string // clone directory
-	url    string // origin URL (from workspace config)
-	branch string // resolved publication branch (main|master)
+	dir            string // clone directory
+	url            string // origin URL (from workspace config)
+	branch         string // resolved publication branch (main|master)
+	observationGit *gitx.Runner
 	// fresh marks a Store that Ensure built in this call, which means it
 	// has just fetched. It exists so callers stop fetching twice: `init`
 	// and `migrate` both created the clone and then immediately fetched
@@ -160,6 +161,15 @@ func CloneDir(appCommonDir string) string {
 // decided to rewrite it. Nothing downstream can tell the difference, so
 // the check belongs here, once.
 func Open(appCommonDir, url string) (*Store, error) {
+	return open(appCommonDir, url, nil)
+}
+
+// OpenObservation opens the existing clone under the application's read policy.
+func OpenObservation(appCommonDir, url string, run *gitx.Runner) (*Store, error) {
+	return open(appCommonDir, url, run.InDir(CloneDir(appCommonDir)))
+}
+
+func open(appCommonDir, url string, observation *gitx.Runner) (*Store, error) {
 	dir := CloneDir(appCommonDir)
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -170,11 +180,11 @@ func Open(appCommonDir, url string) (*Store, error) {
 	}
 
 	ctx := context.Background()
-	if err := requireOwnRepository(ctx, dir); err != nil {
+	s := &Store{dir: dir, url: url, branch: defaultBranch, observationGit: observation}
+	if err := requireOwnRepository(ctx, dir, s.readRunner()); err != nil {
 		return nil, err
 	}
 
-	s := &Store{dir: dir, url: url, branch: defaultBranch}
 	branch, err := s.configuredBranch(ctx)
 	if err != nil {
 		return nil, err
@@ -185,11 +195,18 @@ func Open(appCommonDir, url string) (*Store, error) {
 	return s, nil
 }
 
+func (s *Store) readRunner() *gitx.Runner {
+	if s.observationGit != nil {
+		return s.observationGit
+	}
+	return gitx.New(s.dir)
+}
+
 // requireOwnRepository fails unless dir is the git directory of the
 // repository git resolves from it — i.e. dir is a bare repository in its
 // own right, not a plain directory sitting inside somebody else's.
-func requireOwnRepository(ctx context.Context, dir string) error {
-	resolved, err := gitx.New(dir).Line(ctx, "rev-parse", "--absolute-git-dir")
+func requireOwnRepository(ctx context.Context, dir string, run *gitx.Runner) error {
+	resolved, err := run.Line(ctx, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return fmt.Errorf("canonical: %s is not a git repository: %w", dir, err)
 	}
@@ -512,7 +529,7 @@ func (s *Store) configuredBranch(ctx context.Context) (string, error) {
 // configValue reads one local config key; an unset key is "" (git exits
 // 1), which is not an error here.
 func (s *Store) configValue(ctx context.Context, key string) (string, error) {
-	res, err := gitx.New(s.dir).RunExit(ctx, "config", "--local", "--get", key)
+	res, err := s.readRunner().RunExit(ctx, "config", "--local", "--get", key)
 	if err != nil {
 		return "", fmt.Errorf("canonical: read config %s in %s: %w", key, s.dir, err)
 	}
@@ -542,7 +559,7 @@ func remoteRefFor(branch string) string { return "refs/remotes/" + remoteName + 
 // Fetch updates the clone from origin (network runner). Records the
 // fetch time for Age.
 func (s *Store) Fetch(ctx context.Context) error {
-	run := gitx.New(s.dir, gitx.WithNetwork(), gitx.WithTimeout(networkTimeout))
+	run := s.readRunner().WithOptions(gitx.WithNetwork(), gitx.WithTimeout(networkTimeout))
 	if _, err := run.Run(ctx, "fetch", "--no-tags", "--prune", "--quiet", remoteName, allHeadsRefspec); err != nil {
 		return fmt.Errorf("%w: fetch %s: %s", ErrUnreachable, s.url, gitDetail(err))
 	}
@@ -587,7 +604,7 @@ func (s *Store) Age() (age time.Duration, ok bool) {
 // read the message text to tell "nothing published yet" from "the clone
 // is broken".
 func (s *Store) Head(ctx context.Context) (commit, tree string, err error) {
-	run := gitx.New(s.dir)
+	run := s.readRunner()
 	res, err := run.RunExit(ctx, "rev-parse", "--verify", "--quiet", s.remoteRef()+"^{commit}")
 	if err != nil {
 		return "", "", fmt.Errorf("canonical: resolve head of %s: %w", s.branch, err)
@@ -608,7 +625,7 @@ func (s *Store) Head(ctx context.Context) (commit, tree string, err error) {
 // than hardcoded so it stays correct under SHA-256 repositories. It is
 // the merge base for "these two sides share no history".
 func (s *Store) EmptyTree(ctx context.Context) (string, error) {
-	oid, err := gitx.New(s.dir).Line(ctx, "hash-object", "-t", "tree", os.DevNull)
+	oid, err := s.readRunner().Line(ctx, "hash-object", "-t", "tree", os.DevNull)
 	if err != nil {
 		return "", fmt.Errorf("canonical: compute empty tree OID in %s: %w", s.dir, err)
 	}
@@ -621,7 +638,7 @@ func (s *Store) DocsFileCount(ctx context.Context, commit string) (int, error) {
 	if commit == "" {
 		return 0, nil
 	}
-	res, err := gitx.New(s.dir).Run(ctx, "ls-tree", "-r", "-z", "--name-only", commit)
+	res, err := s.readRunner().Run(ctx, "ls-tree", "-r", "-z", "--name-only", commit)
 	if err != nil {
 		return 0, fmt.Errorf("canonical: count docs of %s in %s: %w", commit, s.dir, err)
 	}
@@ -644,7 +661,7 @@ func (s *Store) ResolveCommit(ctx context.Context, oid string) (bool, error) {
 	if oid == "" {
 		return false, nil
 	}
-	res, err := gitx.New(s.dir).RunExit(ctx, "cat-file", "-e", oid+"^{commit}")
+	res, err := s.readRunner().RunExit(ctx, "cat-file", "-e", oid+"^{commit}")
 	if err != nil {
 		return false, fmt.Errorf("canonical: resolve commit %s in %s: %w", oid, s.dir, err)
 	}
@@ -652,7 +669,7 @@ func (s *Store) ResolveCommit(ctx context.Context, oid string) (bool, error) {
 }
 
 func (s *Store) IsAncestor(ctx context.Context, a, b string) (bool, error) {
-	res, err := gitx.New(s.dir).RunExit(ctx, "merge-base", "--is-ancestor", a, b)
+	res, err := s.readRunner().RunExit(ctx, "merge-base", "--is-ancestor", a, b)
 	if err != nil {
 		return false, fmt.Errorf("canonical: ancestry check %s..%s: %w", a, b, err)
 	}
@@ -672,7 +689,7 @@ func (s *Store) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // many commits b has that a lacks, ahead how many a has that b lacks.
 // Callers pass (local, canonical-head) to read "N behind, M ahead".
 func (s *Store) Distance(ctx context.Context, a, b string) (behind, ahead int, err error) {
-	line, err := gitx.New(s.dir).Line(ctx, "rev-list", "--left-right", "--count", a+"..."+b)
+	line, err := s.readRunner().Line(ctx, "rev-list", "--left-right", "--count", a+"..."+b)
 	if err != nil {
 		return 0, 0, fmt.Errorf("canonical: distance %s...%s: %w", a, b, err)
 	}
@@ -701,7 +718,7 @@ func (s *Store) FindCommitByDocsTree(ctx context.Context, tree string) (commit s
 	if tree == "" {
 		return "", false, nil
 	}
-	res, err := gitx.New(s.dir).Run(ctx, "log", "--format=%H %T", s.remoteRef())
+	res, err := s.readRunner().Run(ctx, "log", "--no-show-signature", "--format=%H %T", s.remoteRef())
 	if err != nil {
 		return "", false, fmt.Errorf("canonical: scan history of %s for docs tree %s: %w", s.branch, tree, err)
 	}
@@ -1029,6 +1046,9 @@ func (s *Store) sniffBinary(ctx context.Context, object string) (bool, error) {
 // unadvertised-object restriction that applies to networked remotes;
 // pushed tips therefore need no ref of their own on the clone side.
 func (s *Store) FetchFromApp(ctx context.Context, appGitDir, ref string) error {
+	if s.observationGit != nil {
+		return s.fetchObservationTip(ctx, appGitDir, ref)
+	}
 	if _, err := gitx.New(s.dir).Run(ctx, "fetch", "--no-tags", "--quiet", appGitDir, ref); err != nil {
 		return fmt.Errorf("canonical: import %s from app repository %s: %w", ref, appGitDir, err)
 	}

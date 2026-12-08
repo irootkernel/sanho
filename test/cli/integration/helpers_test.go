@@ -55,7 +55,8 @@ type world struct {
 	// home is this test's SANHO_HOME.
 	home string
 	// binDir holds a `sanho` shim for historical v0.1 hook fixtures.
-	binDir string
+	binDir       string
+	globalConfig string
 }
 
 // newWorld seeds a canonical repository with docsFiles (nil means an
@@ -66,12 +67,13 @@ func newWorld(t *testing.T, docsFiles map[string]string) *world {
 
 	root := t.TempDir()
 	w := &world{
-		t:          t,
-		origin:     filepath.Join(root, "origin.git"),
-		codeOrigin: filepath.Join(root, "code.git"),
-		app:        filepath.Join(root, "app"),
-		home:       filepath.Join(root, "sanho-home"),
-		binDir:     filepath.Join(root, "bin"),
+		t:            t,
+		origin:       filepath.Join(root, "origin.git"),
+		codeOrigin:   filepath.Join(root, "code.git"),
+		app:          filepath.Join(root, "app"),
+		home:         filepath.Join(root, "sanho-home"),
+		binDir:       filepath.Join(root, "bin"),
+		globalConfig: os.DevNull,
 	}
 	for _, dir := range []string{w.origin, w.codeOrigin, w.app, w.home, w.binDir} {
 		mkdirAll(t, dir)
@@ -117,7 +119,7 @@ func (w *world) env() []string {
 	return append(os.Environ(),
 		"SANHO_HOME="+w.home,
 		"PATH="+w.binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_CONFIG_GLOBAL="+w.globalConfig,
 		"GIT_CONFIG_SYSTEM="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test Author",
 		"GIT_AUTHOR_EMAIL=author@example.test",

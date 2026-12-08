@@ -1594,6 +1594,18 @@ func TestRunStillRefusesAStampWhoseTreeIsNotCanonicalHead(t *testing.T) {
 	}
 }
 
+func TestPreviewPropagatesAbsorptionAdmissionRefusal(t *testing.T) {
+	s := newScenario(t)
+	s.app.defaultStampedBase = nil
+	s.canonical.absorbErr = pubdom.ErrObservationMergeRefused
+
+	_, err := s.useCase.Preview(t.Context(), s.updates)
+	if !errors.Is(err, pubdom.ErrObservationMergeRefused) {
+		t.Fatalf("preview error = %v, want the observation merge refusal", err)
+	}
+	s.requireCanonicalUntouched(t)
+}
+
 // TestRunIgnoresAnEmptyStampedTree pins that the legacy stamp — a
 // docs-version trailer, which carries no tree — cannot satisfy the tree
 // warrant by comparing empty to empty.

@@ -76,7 +76,7 @@ func newVersionContract(identity versionJSON) versionContractJSON {
 	}
 	return versionContractJSON{
 		versionJSON:              identity,
-		ObservationReadsHardened: false,
+		ObservationReadsHardened: true,
 		ReadSchemas:              reads[:],
 		Errors:                   contractErrorMetadata[:],
 	}

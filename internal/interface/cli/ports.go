@@ -44,8 +44,9 @@ var errNotWorkspace = errors.New(msgNotInWorkspace)
 // workspace binds the adapters for one resolved managed checkout.
 type workspace struct {
 	workspaceLocation
-	config wsstate.Config
-	repo   *appgit.Repo
+	config         wsstate.Config
+	repo           *appgit.Repo
+	observationGit *gitx.Runner
 	// homeDir is the sanho home (~/.sanho unless SANHO_HOME).
 	homeDir string
 }
@@ -57,11 +58,25 @@ type workspace struct {
 // point routes according to the legacy-workspace contract: hooks degrade, commands refuse, and
 // `sanho migrate` proceeds.
 func openWorkspace(ctx context.Context) (*workspace, error) {
+	return openWorkspaceWithPolicy(ctx, false)
+}
+
+func openObservationWorkspace(ctx context.Context) (*workspace, error) {
+	return openWorkspaceWithPolicy(ctx, true)
+}
+
+func openWorkspaceWithPolicy(ctx context.Context, observe bool) (*workspace, error) {
 	target, err := resolveWorkspaceTarget(ctx)
 	if err != nil {
 		return nil, err
 	}
 	run := gitx.New(target.root)
+	if observe {
+		run, err = gitx.NewInspection(ctx, target.root)
+		if err != nil {
+			return nil, err
+		}
+	}
 	loc, err := discoverWorkspace(ctx, target, run, managedWorkspace)
 	if err != nil {
 		return nil, err
@@ -76,11 +91,18 @@ func openWorkspace(ctx context.Context) (*workspace, error) {
 	if err := loc.readGitDirs(ctx, run, true); err != nil {
 		return nil, err
 	}
+	if observe {
+		return bindWorkspaceWithPolicy(loc, cfg, run)
+	}
 	return bindWorkspace(loc, cfg)
 }
 
 func bindWorkspace(loc workspaceLocation, cfg wsstate.Config) (*workspace, error) {
-	ws := &workspace{workspaceLocation: loc, config: cfg}
+	return bindWorkspaceWithPolicy(loc, cfg, nil)
+}
+
+func bindWorkspaceWithPolicy(loc workspaceLocation, cfg wsstate.Config, observation *gitx.Runner) (*workspace, error) {
+	ws := &workspace{workspaceLocation: loc, config: cfg, observationGit: observation}
 	var err error
 	if ws.homeDir, err = resolveHome(); err != nil {
 		return nil, err
@@ -89,13 +111,16 @@ func bindWorkspace(loc workspaceLocation, cfg wsstate.Config) (*workspace, error
 	if err != nil {
 		return ws, err
 	}
-	run := gitx.New(loc.root)
-	if !loc.explicit {
-		// Git sets GIT_INDEX_FILE to the partial commit's temporary index.
-		// Hooks use it for the staged-marker check and provenance trailers.
-		run = run.WithOptions(gitx.WithInheritedIndexFile())
+	if observation != nil {
+		ws.repo = appgit.NewObservation(loc.root, cfg.DocsDir, observation)
+	} else {
+		run := gitx.New(loc.root)
+		if !loc.explicit {
+			// Hooks still read the index inherited from a partial commit.
+			run = run.WithOptions(gitx.WithInheritedIndexFile())
+		}
+		ws.repo = appgit.New(loc.root, cfg.DocsDir, run).WithHooks(hooks)
 	}
-	ws.repo = appgit.New(loc.root, cfg.DocsDir, run).WithHooks(hooks)
 
 	if cfg.SchemaVersion == 1 {
 		return ws, loc.legacyError()
@@ -184,6 +209,9 @@ func (w *workspace) cloneDir() string { return canonical.CloneDir(w.commonDir) }
 // for read paths and for the commit hook (the commit-hook contract: "canonical.Open, not
 // Ensure").
 func (w *workspace) openCanonical() (*canonical.Store, error) {
+	if w.observationGit != nil {
+		return canonical.OpenObservation(w.commonDir, w.config.DocsRepoURL, w.observationGit)
+	}
 	return canonical.Open(w.commonDir, w.config.DocsRepoURL)
 }
 

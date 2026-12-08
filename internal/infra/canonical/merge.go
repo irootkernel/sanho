@@ -105,7 +105,11 @@ type MergeResult struct {
 // file next to the user's docs would be an untracked file sanho created
 // in a repository it promises not to write to.
 func MergeTree(ctx context.Context, repoDir string, baseTree, oursTree, theirsTree string) (MergeResult, error) {
-	lockPath, err := mergeLockPath(ctx, repoDir)
+	return mergeTree(ctx, gitx.New(repoDir), repoDir, false, baseTree, oursTree, theirsTree)
+}
+
+func mergeTree(ctx context.Context, run *gitx.Runner, repoDir string, observe bool, baseTree, oursTree, theirsTree string) (MergeResult, error) {
+	lockPath, err := mergeLockPath(ctx, run, repoDir)
 	if err != nil {
 		return MergeResult{}, err
 	}
@@ -113,7 +117,13 @@ func MergeTree(ctx context.Context, repoDir string, baseTree, oursTree, theirsTr
 	var result MergeResult
 	lockErr := fsx.WithFlock(ctx, lockPath, func() error {
 		var err error
-		result, err = mergeTreeLocked(ctx, repoDir, baseTree, oursTree, theirsTree)
+		if observe {
+			if err := admitObservationMerge(ctx, run, baseTree, oursTree, theirsTree); err != nil {
+				return err
+			}
+			run = run.WithOptions(gitx.WithConfig("merge.renormalize=false", "commit.gpgsign=false"))
+		}
+		result, err = mergeTreeLocked(ctx, run, repoDir, baseTree, oursTree, theirsTree)
 		return err
 	})
 	if lockErr != nil {
@@ -132,11 +142,12 @@ func MergeTree(ctx context.Context, repoDir string, baseTree, oursTree, theirsTr
 // (git's per-worktree ref namespaces are HEAD, refs/bisect/*,
 // refs/worktree/* and refs/rewritten/*), so the lock has to be common
 // too. In the bare clone the two answer the same thing.
-func mergeLockPath(ctx context.Context, repoDir string) (string, error) {
-	common, err := gitx.New(repoDir).Line(ctx, "rev-parse", "--git-common-dir")
+func mergeLockPath(ctx context.Context, run *gitx.Runner, repoDir string) (string, error) {
+	res, err := run.Run(ctx, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return "", fmt.Errorf("%w: resolve the git directory of %s: %v", ErrMergeFailed, repoDir, err)
 	}
+	common := strings.TrimSuffix(string(res.Stdout), "\n")
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(repoDir, common)
 	}
@@ -144,24 +155,22 @@ func mergeLockPath(ctx context.Context, repoDir string) (string, error) {
 }
 
 // mergeTreeLocked is MergeTree's body, run while holding the lock.
-func mergeTreeLocked(ctx context.Context, repoDir string, baseTree, oursTree, theirsTree string) (MergeResult, error) {
-	run := gitx.New(repoDir)
-
+func mergeTreeLocked(ctx context.Context, run *gitx.Runner, repoDir string, baseTree, oursTree, theirsTree string) (MergeResult, error) {
 	// Guarded recovery, not failure: a crashed or killed merge leaves the
 	// temp refs behind, and refusing on them would wedge the workspace
 	// permanently. Nothing else may hold them — the lock is exclusive and
 	// these two names belong to this function alone.
 	clearStaleMergeRefs(ctx, run)
 
-	baseCommit, err := wrapTree(ctx, repoDir, baseTree)
+	baseCommit, err := wrapTree(ctx, run, repoDir, baseTree)
 	if err != nil {
 		return MergeResult{}, err
 	}
-	oursCommit, err := wrapTree(ctx, repoDir, oursTree)
+	oursCommit, err := wrapTree(ctx, run, repoDir, oursTree)
 	if err != nil {
 		return MergeResult{}, err
 	}
-	theirsCommit, err := wrapTree(ctx, repoDir, theirsTree)
+	theirsCommit, err := wrapTree(ctx, run, repoDir, theirsTree)
 	if err != nil {
 		return MergeResult{}, err
 	}
@@ -214,8 +223,8 @@ func clearStaleMergeRefs(ctx context.Context, run *gitx.Runner) {
 
 // wrapTree creates the parentless synthetic commit that carries tree
 // into the merge.
-func wrapTree(ctx context.Context, repoDir, tree string) (string, error) {
-	run := gitx.New(repoDir, gitx.WithEnv(syntheticIdentity...))
+func wrapTree(ctx context.Context, run *gitx.Runner, repoDir, tree string) (string, error) {
+	run = run.WithOptions(gitx.WithEnv(syntheticIdentity...))
 	oid, err := run.Line(ctx, "commit-tree", tree, "-m", "sanho merge input")
 	if err != nil {
 		return "", fmt.Errorf("%w: wrap tree %s for merge in %s: %v", ErrMergeFailed, tree, repoDir, err)

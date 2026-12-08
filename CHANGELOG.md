@@ -8,11 +8,15 @@ This file records concise shipped outcomes and the planned next stable release.
 
 - Add global `-C` / `--directory <path>` target selection for workspace
   commands and converge workspace discovery onto one shared path.
-- Add the `sanho version --contract --json` handshake with
-  `observation_reads_hardened: false`.
+- Add the `sanho version --contract --json` handshake and the
+  `siblings_status` availability field in `status --json`.
 
 ### Changed
 
+- Make `status`, `preview`, and `state` safe to poll and report
+  `observation_reads_hardened: true` in the handshake. Observation reads
+  preserve registry files and permissions, avoid optional application Git
+  locks, and block configured Git helpers on the protected paths.
 - Pin checkout Go and Python toolchains with mise and distribution locks;
   add explicit installation, upgrade, and identity commands.
 - Use the pinned compiler for builds and child tests, and replace JavaScript

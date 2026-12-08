@@ -80,7 +80,7 @@ func TestVersionContractJSON(t *testing.T) {
 		t.Fatalf("expected two-space indentation and one trailing LF: %q", stdout.String())
 	}
 
-	wantJSON := `{"name":"sanho","version":"v1.2.3","observation_reads_hardened":false,` +
+	wantJSON := `{"name":"sanho","version":"v1.2.3","observation_reads_hardened":true,` +
 		`"read_schemas":` + documentedReadRows + `,"errors":` + documentedErrorRows + `}`
 	var got, want map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
@@ -187,6 +187,9 @@ func TestContractErrorBehavior(t *testing.T) {
 			}
 		}
 		t.Fatal("missing internal metadata for the fallback")
+	})
+	t.Run("observation merge refusal", func(t *testing.T) {
+		assertContractError(t, pubdom.ErrObservationMergeRefused, "canonical_unreachable", 1)
 	})
 }
 

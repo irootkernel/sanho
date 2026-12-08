@@ -365,7 +365,7 @@ func machineErrorCode(err error) string {
 	case errors.Is(err, docsync.ErrUnknownTarget), errors.Is(err, docsync.ErrRebaseOntoHealthy),
 		errors.Is(err, canonical.ErrUnknownObject):
 		return codeUnknownTarget
-	case errors.Is(err, pubdom.ErrUnreachable), errors.Is(err, canonical.ErrMergeFailed):
+	case errors.Is(err, pubdom.ErrUnreachable), errors.Is(err, canonical.ErrMergeFailed), errors.Is(err, pubdom.ErrObservationMergeRefused):
 		return codeCanonicalUnreachable
 	case errors.Is(err, fsx.ErrLockTimeout):
 		return codeRegistryLockTimeout

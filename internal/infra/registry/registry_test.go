@@ -82,7 +82,7 @@ func TestRead_FreshHomeReturnsEmptyV2State(t *testing.T) {
 	}
 }
 
-func TestReadCompatible_ProjectsLegacyStateWithoutWritingIt(t *testing.T) {
+func TestObserveProjectsLegacyStateWithoutWritingIt(t *testing.T) {
 	f := openT(t)
 	legacy := []byte(`{
   "docs_repos": {"docs": {"ID": "docs", "Path": "/cache/docs", "RepoURL": "ssh://example.test/docs.git"}},
@@ -102,9 +102,9 @@ func TestReadCompatible_ProjectsLegacyStateWithoutWritingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	state, err := f.ReadCompatible(context.Background())
-	if err != nil {
-		t.Fatalf("ReadCompatible: %v", err)
+	state, source, err := registry.Observe(context.Background(), f.HomeDir())
+	if err != nil || source != registry.ObservationLegacy {
+		t.Fatalf("Observe source = %v, err = %v", source, err)
 	}
 	if got := state.Projects["product"].DocsRepoURL; got != "ssh://example.test/docs.git" {
 		t.Fatalf("project URL = %q", got)
@@ -118,7 +118,7 @@ func TestReadCompatible_ProjectsLegacyStateWithoutWritingIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(after) != string(legacy) {
-		t.Fatalf("ReadCompatible rewrote legacy state:\n%s", after)
+		t.Fatalf("Observe rewrote legacy state:\n%s", after)
 	}
 	if _, err := f.Read(context.Background()); !errors.Is(err, registry.ErrLegacyState) {
 		t.Fatalf("ordinary Read = %v, want ErrLegacyState", err)

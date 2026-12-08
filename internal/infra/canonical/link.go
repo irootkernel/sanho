@@ -3,8 +3,6 @@ package canonical
 import (
 	"context"
 	"fmt"
-
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 )
 
 // Link binds a Store to one application repository and exposes the
@@ -108,7 +106,7 @@ func (l *Link) MergeDocsTrees(ctx context.Context, baseTree, oursTree, theirsTre
 			return "", nil, false, err
 		}
 	}
-	result, err := MergeTree(ctx, l.store.dir, baseTree, oursTree, theirsTree)
+	result, err := mergeTree(ctx, l.store.readRunner(), l.store.dir, l.store.observationGit != nil, baseTree, oursTree, theirsTree)
 	if err != nil {
 		return "", nil, false, err
 	}
@@ -137,7 +135,7 @@ func (l *Link) PushHead(ctx context.Context, newHead, expectedOld string) error 
 // docsTreeOf resolves a canonical commit's docs tree. The canonical
 // repository is docs-only, so that is its root tree (the publication contract).
 func (s *Store) docsTreeOf(ctx context.Context, commit string) (string, error) {
-	tree, err := gitx.New(s.dir).Line(ctx, "rev-parse", "--verify", commit+"^{tree}")
+	tree, err := s.readRunner().Line(ctx, "rev-parse", "--verify", commit+"^{tree}")
 	if err != nil {
 		return "", fmt.Errorf("canonical: resolve docs tree of %s: %w", commit, err)
 	}

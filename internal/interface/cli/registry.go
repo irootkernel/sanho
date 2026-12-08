@@ -19,8 +19,8 @@ import (
 	"github.com/irootkernel/sanho/internal/infra/registry"
 )
 
-// readRegistry and updateRegistry are the only two ways this package
-// touches the registry file. Funnelling both through registryError is
+// readRegistry and updateRegistry share the writer's repair-capable registry
+// handle. Funnelling both through registryError is
 // what gives the two user-actionable failures — a lock somebody else
 // holds, and a state.json still in the v0.1 schema — one rendering each
 // instead of a raw error per call site (F-M2, F-H8a).

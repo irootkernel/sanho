@@ -38,6 +38,7 @@ type Runner struct {
 	timeout      time.Duration
 	network      bool
 	extraEnv     []string
+	config       []string
 	stdoutLimit  int64
 	inspection   bool
 	localObjects bool
@@ -66,10 +67,23 @@ func NewInspection(ctx context.Context, dir string) (*Runner, error) {
 func (r *Runner) WithOptions(opts ...Option) *Runner {
 	derived := *r
 	derived.extraEnv = append([]string(nil), r.extraEnv...)
+	derived.config = append([]string(nil), r.config...)
 	for _, option := range opts {
 		option(&derived)
 	}
 	return &derived
+}
+
+// InDir carries the execution policy to another explicitly selected repository.
+func (r *Runner) InDir(dir string) *Runner {
+	derived := r.WithOptions()
+	derived.dir = dir
+	return derived
+}
+
+// WithConfig sets command-scoped Git configuration.
+func WithConfig(values ...string) Option {
+	return func(r *Runner) { r.config = append(r.config, values...) }
 }
 
 // Option configures a Runner.
@@ -300,7 +314,8 @@ func (r *Runner) env() []string {
 		// Trace destinations can write outside the repository even for reads.
 		kept := env[:0]
 		for _, value := range env {
-			if !strings.HasPrefix(value, "GIT_TRACE") {
+			if !strings.HasPrefix(value, "GIT_TRACE") && !strings.HasPrefix(value, "GIT_EXTERNAL_DIFF=") &&
+				!strings.HasPrefix(value, "GIT_CONFIG=") {
 				kept = append(kept, value)
 			}
 		}
@@ -332,6 +347,13 @@ func (r *Runner) invoke(ctx context.Context, stdin io.Reader, args ...string) (r
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	if len(r.config) > 0 {
+		config := make([]string, 0, 2*len(r.config)+len(args))
+		for _, value := range r.config {
+			config = append(config, "-c", value)
+		}
+		args = append(config, args...)
+	}
 	if r.inspection {
 		args = append([]string{"--no-pager", "--no-optional-locks", "--no-lazy-fetch",
 			"-c", "core.hooksPath=" + os.DevNull,

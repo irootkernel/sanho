@@ -234,7 +234,8 @@ sanho version -v
     "pull": {"ready": true, "blocked_by": []}
   },
   "sync_in_progress": false,
-  "siblings": []
+  "siblings": [],
+  "siblings_status": {"known": true, "reason": null}
 }
 ```
 
@@ -717,8 +718,8 @@ and exact allowed/unexpected paths are the initial comparison evidence.
 The [exact worktree target](architecture.md#exact-worktree-target) is available
 as `-C <path>` or `--directory <path>`. A JSON-capable command invoked with
 `--json` uses the native error envelope for target refusals.
-`sanho version --contract --json` reports `observation_reads_hardened: false`.
-Poll-safe reads and `siblings_status` are planned for TASK-015.
+`sanho version --contract --json` reports `observation_reads_hardened: true`
+with the Git and registry protections described below.
 
 The shared contract is Gul's [Aquarium interface set v1, Rev 1.5.0][gul-i4],
 `docs/aquarium-interfaces/README.md` at
@@ -768,7 +769,7 @@ two-space indentation and a single trailing LF.
 |---|---|
 | `name` | String `"sanho"`. |
 | `version` | The string emitted by `version --json` for the same binary. |
-| `observation_reads_hardened` | Boolean build metadata. TASK-014 emits `false`. TASK-015 emits `true` with the registry and Git protections. |
+| `observation_reads_hardened` | Boolean build metadata. `true` identifies a build with the poll-safe Git and registry protections. |
 | `read_schemas` | The seven rows above in table order, with the keys shown. The default class is `read`. |
 | `errors` | The 18 rows below in table order. `code` and `action_class` are strings, `exit_code` is an integer, and `retryable` is a boolean. |
 
@@ -778,10 +779,8 @@ handshake omits `route`, `variants`, `schemas`, and `selector`. The keys in
 `read_schemas[].variants[]` entries. The build metadata is at the root.
 The declarations match the commands, flags, and error codes in the binary.
 
-TASK-014's `false` profile is for producer verification. It declares the
-bounded `cache` and `lock` effects, with home creation, mode enforcement,
-and registry restore still covered by D34. Gul E25-T1 owns adoption of the
-new handshake, `-C`, and the `/v1` schemas and projections. Cutover requires
+Gul E25-T1 owns adoption of the handshake, `-C`, and the `/v1` schemas and
+projections. Cutover requires
 an admitted stable version, a valid handshake containing all required
 reads and matching registered schemas, and a JSON boolean `true` in
 `observation_reads_hardened`. If a handshake omits a required read or lacks
@@ -846,9 +845,8 @@ that reaches a blocked verdict still succeeds at exit 0.
 
 ### Sibling list availability
 
-TASK-015 adds `siblings_status` beside the existing `status.siblings` array.
-When the field is absent on an older build, the array's completeness is
-unknown.
+`siblings_status` accompanies the `status.siblings` array. When the field is
+absent on an older build, the array's completeness is unknown.
 
 | `siblings_status` | `siblings` |
 |---|---|

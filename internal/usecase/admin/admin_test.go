@@ -84,11 +84,11 @@ func (s fakeState) SyncInProgress() (bool, error) { return s.inProgress, nil }
 
 type fakeRegistry struct {
 	entries []SiblingEntry
-	err     error
+	status  SiblingAvailability
 }
 
-func (r fakeRegistry) Siblings(ctx context.Context) ([]SiblingEntry, error) {
-	return r.entries, r.err
+func (r fakeRegistry) Siblings(ctx context.Context) ([]SiblingEntry, SiblingAvailability) {
+	return r.entries, r.status
 }
 
 type fakePreview struct {
@@ -431,7 +431,7 @@ func TestRunReportsAnIdenticalSiblingAsSameWithoutTheClone(t *testing.T) {
 // report: the registry is observational (D4).
 func TestRunSurvivesAnUnreadableRegistry(t *testing.T) {
 	query, _, _ := newQuery()
-	query.Registry = fakeRegistry{err: errors.New("registry state is unreadable")}
+	query.Registry = fakeRegistry{status: SiblingsUnreadable}
 
 	report, err := query.Run(context.Background())
 	if err != nil {

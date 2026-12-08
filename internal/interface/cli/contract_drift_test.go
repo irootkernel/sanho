@@ -21,7 +21,8 @@ func TestContractDrift(t *testing.T) {
 	if err := json.Unmarshal([]byte(documentedReadRows), &readRows); err != nil {
 		t.Fatal(err)
 	}
-	if err := validateContractDrift(codeConstants, contractErrorMetadata[:], readRows, newRootCmd(BuildInfo{})); err != nil {
+	contract := newVersionContract(versionJSON{})
+	if err := validateContractDrift(codeConstants, contract.Errors, contract.ReadSchemas, newRootCmd(BuildInfo{})); err != nil {
 		t.Fatal(err)
 	}
 

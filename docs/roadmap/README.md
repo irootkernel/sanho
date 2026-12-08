@@ -166,7 +166,7 @@ of this closeout.
 | TASK-012 | Define the cockpit observation contract | Completed | None |
 | TASK-013 | Add explicit target selection and converge workspace discovery | Completed | TASK-012 |
 | TASK-014 | Publish the contract handshake | Completed | TASK-013 |
-| TASK-015 | Make observation reads poll-safe | Planned | TASK-014 |
+| TASK-015 | Make observation reads poll-safe | Completed | TASK-014 |
 | TASK-016 | Verify the contract end to end and update consumer guidance | Planned | TASK-015 |
 
 TASK-012 owns the contract text in the canonical documents, as explicitly

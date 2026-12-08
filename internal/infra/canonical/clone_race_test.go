@@ -210,7 +210,7 @@ func TestEnsureAdoptsAConcurrentWinnersClone(t *testing.T) {
 	// The clone works, is its own repository, and left no staging
 	// directory behind.
 	cloneDir := CloneDir(appGitDir)
-	if err := requireOwnRepository(context.Background(), cloneDir); err != nil {
+	if err := requireOwnRepository(context.Background(), cloneDir, stores[0].readRunner()); err != nil {
 		t.Fatalf("the surviving clone is not a repository of its own: %v", err)
 	}
 	if _, _, err := stores[0].Head(context.Background()); err != nil {

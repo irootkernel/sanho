@@ -1066,7 +1066,11 @@ func (u *UseCase) requireCorroboratedBase(ctx context.Context, t *tip, base prov
 	// is the exact safety property the historical warrant stood for.
 	// Merge failure or conflict is merely failure to prove that property;
 	// keep the existing fail-closed rejection.
-	if absorbed, absorbErr := u.Canonical.AbsorbedByTip(ctx, t.docsTree, head); absorbErr == nil && absorbed {
+	absorbed, absorbErr := u.Canonical.AbsorbedByTip(ctx, t.docsTree, head)
+	if errors.Is(absorbErr, pubdom.ErrObservationMergeRefused) {
+		return absorbErr
+	}
+	if absorbErr == nil && absorbed {
 		return nil
 	}
 	return &SyncRequiredError{Base: base.Commit, Head: head, Reason: ReasonUncorroboratedBase}

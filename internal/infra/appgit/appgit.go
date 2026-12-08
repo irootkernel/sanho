@@ -55,11 +55,12 @@ const MaxSubjects = 100
 
 // Repo is a handle on one application repository's docs directory.
 type Repo struct {
-	workDir    string
-	docsDir    string
-	git        *gitx.Runner
-	hooks      HookConfig
-	inspection *inspectionPolicy
+	workDir     string
+	docsDir     string
+	git         *gitx.Runner
+	hooks       HookConfig
+	inspection  *inspectionPolicy
+	observation *inspectionPolicy
 
 	emptyTreeOnce sync.Once
 	emptyTree     string
@@ -226,9 +227,11 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // says. An unborn or unresolvable tip yields no commits and no error —
 // there is simply nothing stamped to read.
 func (r *Repo) CommitTrailers(ctx context.Context, tip string, maxCount int) ([]provenance.CommitTrailers, error) {
-	res, err := r.git.RunExit(ctx, "log",
-		"--max-count="+strconv.Itoa(maxCount),
-		"--format="+commitRecordFormat, tip)
+	args := []string{"log", "--max-count=" + strconv.Itoa(maxCount), "--format=" + commitRecordFormat}
+	if r.observation != nil {
+		args = append(args, "--no-show-signature")
+	}
+	res, err := r.git.RunExit(ctx, append(args, tip)...)
 	if err != nil {
 		return nil, fmt.Errorf("appgit: read commit trailers of %s in %s: %w", tip, r.workDir, err)
 	}
@@ -533,7 +536,7 @@ func (r *Repo) docsBlobsAddedTo(ctx context.Context, publishedDocsTree, commit s
 		return nil, nil
 	}
 
-	res, err := r.git.Run(ctx, "diff-tree", "-r", "-z", "--no-renames",
+	res, err := r.git.Run(ctx, "diff-tree", "-r", "-z", "--no-renames", "--no-ext-diff", "--no-textconv",
 		"--diff-filter=ACMRT", publishedDocsTree, tipDocsTree)
 	if err != nil {
 		return nil, fmt.Errorf("appgit: diff docs trees %s..%s: %w", publishedDocsTree, tipDocsTree, err)
@@ -964,7 +967,7 @@ func repoNameFromURL(url string) string {
 // reproduces exactly what a commit would contain — which is the
 // comparison the base-advance rule needs.
 func (r *Repo) WorktreeDocsTree(ctx context.Context) (string, error) {
-	if err := r.admitWorktreeRead(ctx, r.git); err != nil {
+	if _, err := r.worktreeReader(ctx, r.git); err != nil {
 		return "", err
 	}
 	head, err := r.HeadCommit(ctx)
@@ -1003,10 +1006,11 @@ func (r *Repo) WorktreeDocsTree(ctx context.Context) (string, error) {
 		return r.EmptyTree(ctx)
 	}
 
-	if err := r.admitWorktreeRead(ctx, run); err != nil {
+	admitted, err := r.worktreeReader(ctx, run)
+	if err != nil {
 		return "", err
 	}
-	res, err := run.RunExit(ctx, "add", "-A", "--", ":(literal)"+r.docsDir)
+	res, err := admitted.RunExit(ctx, "add", "-A", "--", ":(literal)"+r.docsDir)
 	if err != nil {
 		return "", fmt.Errorf("appgit: stage worktree docs into scratch index: %w", err)
 	}
@@ -1015,7 +1019,7 @@ func (r *Repo) WorktreeDocsTree(ctx context.Context) (string, error) {
 			res.ExitCode, strings.TrimSpace(string(res.Stderr)))
 	}
 	// Staging can turn an untracked embedded repository into a new gitlink.
-	if err := r.admitWorktreeRead(ctx, run); err != nil {
+	if _, err := r.worktreeReader(ctx, run); err != nil {
 		return "", err
 	}
 

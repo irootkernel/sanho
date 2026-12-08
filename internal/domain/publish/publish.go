@@ -32,6 +32,8 @@ var (
 	// ErrUnreachable wraps failures reaching origin; write paths fail
 	// closed on it with the guidance contract canonical-unreachable message.
 	ErrUnreachable = errors.New("canonical repository unreachable")
+	// ErrObservationMergeRefused marks a merge unsafe to attempt from preview.
+	ErrObservationMergeRefused = errors.New("observation merge refused")
 	// ErrEmptyBranch reports that the canonical publication branch
 	// carries no commits at all — a brand-new docs repository that
 	// nothing has published into yet.

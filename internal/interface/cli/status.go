@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
 	"github.com/irootkernel/sanho/internal/infra/canonical"
+	"github.com/irootkernel/sanho/internal/infra/fsx"
+	"github.com/irootkernel/sanho/internal/infra/registry"
 	"github.com/irootkernel/sanho/internal/usecase/admin"
 
 	"github.com/spf13/cobra"
@@ -39,7 +42,8 @@ import (
 //	  "siblings": [{"workspace_id": "...", "base_commit": "...",
 //	                "base_tree": "...", "vs_mine": "behind 1",
 //	                "vs_head": "same", "actor_email": "...",
-//	                "last_updated_at": "RFC3339"}]
+//	                "last_updated_at": "RFC3339"}],
+//	  "siblings_status": {"known": true, "reason": null}
 //	}
 //
 // Errors never appear here: they go to stderr, so stdout is either a
@@ -79,8 +83,14 @@ type statusJSON struct {
 		Sync readinessJSON `json:"sync"`
 		Pull readinessJSON `json:"pull"`
 	} `json:"local_readiness"`
-	SyncInProgress bool          `json:"sync_in_progress"`
-	Siblings       []siblingJSON `json:"siblings"`
+	SyncInProgress bool               `json:"sync_in_progress"`
+	Siblings       []siblingJSON      `json:"siblings"`
+	SiblingsStatus siblingsStatusJSON `json:"siblings_status"`
+}
+
+type siblingsStatusJSON struct {
+	Known  bool    `json:"known"`
+	Reason *string `json:"reason"`
 }
 
 type readinessJSON struct {
@@ -121,7 +131,7 @@ func newStatusCmd() *cobra.Command {
 
 func runStatus(cmd *cobra.Command, refresh, asJSON bool) error {
 	ctx := cmd.Context()
-	ws, err := requireV2Workspace(ctx)
+	ws, err := openObservationWorkspace(ctx)
 	if err != nil {
 		return finishCommand(cmd, nil, asJSON, err)
 	}
@@ -165,14 +175,13 @@ func queryStatus(ctx context.Context, ws *workspace, store *canonical.Store, ref
 // this workspace's own row: the report is about the *others*.
 type registryPort struct{ ws *workspace }
 
-func (r registryPort) Siblings(ctx context.Context) ([]admin.SiblingEntry, error) {
-	file, err := openRegistry()
-	if err != nil {
-		return nil, err
+func (r registryPort) Siblings(ctx context.Context) ([]admin.SiblingEntry, admin.SiblingAvailability) {
+	state, source, err := registry.Observe(ctx, r.ws.homeDir)
+	if errors.Is(err, fsx.ErrLockTimeout) {
+		return nil, admin.SiblingsLockTimeout
 	}
-	state, err := readRegistry(ctx, file)
-	if err != nil {
-		return nil, err
+	if err != nil || source == registry.ObservationLegacy {
+		return nil, admin.SiblingsUnreadable
 	}
 
 	mine := r.ws.registryKey()
@@ -202,7 +211,10 @@ func (r registryPort) Siblings(ctx context.Context) ([]admin.SiblingEntry, error
 		})
 	}
 	sortSiblings(entries)
-	return entries, nil
+	if source == registry.ObservationBackup {
+		return entries, admin.SiblingsBackup
+	}
+	return entries, admin.SiblingsPrimary
 }
 
 func sortSiblings(entries []admin.SiblingEntry) {
@@ -379,6 +391,11 @@ func buildStatusJSON(report admin.StatusReport, store *canonical.Store) statusJS
 	out.LocalReadiness.Sync = readinessJSON{Ready: report.SyncReadiness.Ready, BlockedBy: orEmpty(report.SyncReadiness.BlockedBy)}
 	out.LocalReadiness.Pull = readinessJSON{Ready: report.PullReadiness.Ready, BlockedBy: orEmpty(report.PullReadiness.BlockedBy)}
 	out.SyncInProgress = report.SyncInProgress
+	out.SiblingsStatus.Known = report.SiblingStatus.Known()
+	if report.SiblingStatus != admin.SiblingsPrimary {
+		reason := string(report.SiblingStatus)
+		out.SiblingsStatus.Reason = &reason
+	}
 
 	out.Siblings = make([]siblingJSON, 0, len(report.Siblings))
 	for _, row := range report.Siblings {

@@ -77,10 +77,15 @@ func literalPathspec(path string) string { return ":(literal)" + path }
 // of "commit or stash your docs changes first", and `git status` is the
 // very signal the user is being asked to clear.
 func (r *Repo) DocsClean(ctx context.Context) (bool, error) {
-	if err := r.admitWorktreeRead(ctx, r.git); err != nil {
+	run, err := r.worktreeReader(ctx, r.git)
+	if err != nil {
 		return false, err
 	}
-	res, err := r.git.Run(ctx, "status", "--porcelain", "--", ":(literal)"+r.docsDir)
+	args := []string{"status", "--porcelain"}
+	if r.observation != nil {
+		args = append(args, "--ignore-submodules=all")
+	}
+	res, err := run.Run(ctx, append(args, "--", literalPathspec(r.docsDir))...)
 	if err != nil {
 		return false, fmt.Errorf("appgit: read docs status in %s: %w", r.workDir, err)
 	}

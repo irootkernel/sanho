@@ -306,9 +306,9 @@ JSON envelope. Check does not grant permission to commit or push.
 | `~/.sanho/state.json.bak` | `0600` | byte-identical registry backup |
 | `~/.sanho/state.lock` | `0600` | exclusive lock target |
 
-`SANHO_HOME` must be absolute; otherwise `~/.sanho` is used. The directory is
-forced to `0700`. State writes use the shared atomic writer and preserve the
-specified modes.
+`SANHO_HOME` must be absolute. When unset, it defaults to `~/.sanho`. Writers
+enforce `0700` on the directory and use the shared atomic writer for the
+registry files.
 
 `sanho state` reads a v2 registry normally. When it encounters the supported
 legacy registry schema, it projects projects and workspaces into v2 structures
@@ -671,55 +671,43 @@ a workspace.
 
 ### Read effects and Git execution
 
-At the baseline, `status` and `state` can create the registry home, force
-mode `0700`, take the exclusive registry lock, and restore a corrupt
-primary. D34 keeps registry-opening cockpit reads on request until
-TASK-015 removes creation, mode changes, and repair from the observation
-path. Ordinary `status` can take optional index locks and run configured
-fsmonitor or clean/process filters. `doctor` and `check` are Mac CLI
-commands outside the observation profile. `check --require-clean` retains
-its native Git evaluation and exit behavior.
-
-TASK-015 applies the command-scoped controls from the
-[inspection boundary](#read-only-boundary) to `status` and `preview`
-application reads and private clone import and merge. Use
+`status` and `preview` apply the command-scoped controls from the
+[inspection boundary](#read-only-boundary) to application reads and to
+private clone import and merge. The commands use
 `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`,
 set `core.fsmonitor=false`, `gc.auto=0`, and `maintenance.auto=false`, and
-disable hooks, external diff and textconv, trace destinations, and lazy
-fetch. The protected paths leave application docs, the real index, refs,
-operation metadata, configuration, base, and sync note untouched. The
-writer and hook paths retain their current Git policies.
+disable hooks, external diff and textconv, trace destinations, and lazy fetch.
+They preserve application docs, the real index, refs, operation metadata,
+configuration, base, and sync note. Writers, hooks, and
+`check --require-clean` use their native Git policies.
 
-Before `status` checks cleanliness or normalizes into a scratch index,
-inspect effective attributes on affected tracked and untracked paths under
-the configured docs root. Refuse applicable external clean/process filters
-and keep Git's built-in conversions. An unrelated global filter does not
-block the check. Refuse indexed gitlinks and nested repositories under the
-docs root before Git can invoke their filters. When the clean check is
-blocked, report `working_copy.known: false` and use `working_copy_unknown`
+`status` checks effective attributes on tracked and untracked paths under
+the configured docs root before checking cleanliness or normalizing into a
+scratch index. An applicable external clean/process filter, an indexed
+gitlink, or an embedded repository blocks the operation. Git's built-in
+conversions still apply. Sanho suppresses unrelated external filters,
+including their `required` bits, for the affected invocation. When the clean
+check is blocked, status sets `working_copy.known: false` and uses `working_copy_unknown`
 where readiness depends on the missing fact. If only normalization is
 blocked, preserve the observed cleanliness and report `working_copy_unknown`
 for dependent pull readiness. Retain the existing readiness precedence.
 Stop the affected observation if a detected configuration change invalidates
 admission.
 
-Run observation `FetchFromApp` only against the selected local app Git
-directory, with command-scoped configuration and
-`-c protocol.allow=never -c protocol.file.allow=always`. The source guard
-must also prevent `url.*.insteadOf` from redirecting the fetch to a different
-local repository. Use Git's configuration and transport controls for import
-and `git merge-tree --write-tree` without adding custom URL rewrite or
-merge-driver parsers.
+Observation `FetchFromApp` uses the selected local app Git directory and
+restricts transport with `-c protocol.allow=never -c protocol.file.allow=always`
+and `GIT_ALLOW_PROTOCOL=file`. It asks Git for the effective source URL
+without contacting it and refuses a rewrite, including a rewrite to another
+local repository. It also refuses configured upload-pack helpers, including
+`uploadpack.packObjectsHook` in the effective configuration of the source.
 
-Refuse the observation merge if effective configuration enables
+`git merge-tree --write-tree` is refused if effective configuration enables
 `merge.renormalize` or sets an external merge driver applicable to the docs
 inputs. This is an intentional compatibility boundary where a safe,
 helper-free merge equivalent to publish cannot be established. On refusal,
 `status` reports `sync_preview.known: false` and `preview` uses its existing
 failure path (`canonical_unreachable`, exit 1). A refused import uses
-`internal`, exit 1. Use real `git merge-tree --write-tree` coverage with
-helper sentinels to prove admitted merges run neither external merge
-drivers nor renormalization filters before advertising a hardened build.
+`internal`, exit 1.
 
 The default `status` and `preview` reads may import an app tip, update
 private `FETCH_HEAD`, write derived merge objects and temporary helper refs,
@@ -740,16 +728,16 @@ environment and omits the flags.
 
 ### Registry observation
 
-TASK-015 uses the [existing registry layout](#state-and-persistence).
-An absent `SANHO_HOME` or `state.json` yields an empty view before any home
-or lock creation, even if `state.json.bak` exists by itself. For a present
-or unreadable primary in an existing home, take the writer's bounded
-exclusive `state.lock` and apply this order under the lock:
+`status` and `state` use the [existing registry layout](#state-and-persistence).
+An absent `SANHO_HOME` or `state.json` yields an empty view without creating
+the home or lock file, including when `state.json.bak` exists by itself.
+For a present or unreadable primary, the observation takes the writer's
+bounded exclusive `state.lock` and applies this order:
 
 1. Use a valid v2 primary.
-2. For a recognized v1 primary, `state` projects the legacy records in
-   memory and `status` reports `registry_unreadable`. This primary takes
-   precedence over a v2 backup.
+2. A recognized v1 primary has no `version` key and decodes as the legacy
+   layout. It takes precedence over a v2 backup. `state` projects its records
+   in memory and `status` reports `registry_unreadable`.
 3. For a corrupt or unreadable primary or unsupported schema version, use
    a valid v2 backup in memory. If there is no valid backup, `status`
    reports `registry_unreadable` and `state` returns `internal`, exit 1.
