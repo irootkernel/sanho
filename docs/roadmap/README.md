@@ -31,7 +31,7 @@ Epic.
 | EPIC-001 | [Sanho skill modernization for GPT-6 Astra](#epic-001-sanho-skill-modernization-for-gpt-6-astra) | Completed |
 | EPIC-002 | [Integrate Sanho with the Aquarium development channel](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Completed |
 | EPIC-003 | [Structured diagnostics and sync inspection](#epic-003-structured-diagnostics-and-sync-inspection) | Completed |
-| EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | In Progress |
+| EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | Completed |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -134,11 +134,18 @@ of this closeout.
 
 ## EPIC-004: Aquarium cockpit observation
 
-- Status: In Progress
+- Status: Completed
 - Objective: Give Gul, the Aquarium cockpit, a declared and poll-safe
   read-only way to observe Sanho without depending on the working directory,
   on human error text, or on undeclared read effects.
-- Detailed SOT: [Implementation dossier](../todo/EPIC-004-aquarium-cockpit-observation.md)
+- Canonical Outcomes: [CLI JSON contract](../cli-json.md#cockpit-observation-contract),
+  [architecture](../architecture.md#cockpit-observation-execution),
+  [operations](../operations.md),
+  [deferred feedback](../deferred-feedback/README.md),
+  [Sanho skill](../../skills/use-sanho/SKILL.md),
+  [inspection reference](../../skills/use-sanho/references/inspection.md),
+  [E2E observation contract suite](../../test/cli/e2e/observation_contract_test.go),
+  [changelog](../../CHANGELOG.md)
 - Dependencies: Existing CLI JSON documents, error codes, workspace discovery,
   registry, and Git adapters. No new external service or runtime dependency.
   Gul may read v0.2.10 output first; only its switch to the handshake, `-C`,
@@ -169,22 +176,24 @@ of this closeout.
 | TASK-015 | Make observation reads poll-safe | Completed | TASK-014 |
 | TASK-016 | Verify the contract end to end and update consumer guidance | Completed | TASK-015 |
 
-TASK-012 owns the contract text in the canonical documents, as explicitly
-marked planned sections, and changes no runtime behavior. Each later Task owns
-its focused tests and promotes only the contract it delivers. TASK-015 stops
-observation reads from creating the Sanho home, changing its mode, or
-repairing the registry, and updates the declared read effects together with
-the behavior it changes. TASK-016 performs the fresh-binary verification, the
-consumer and documentation handoff, and the complete repository gate.
+The five Tasks and assembled-Epic integration validation delivered the
+Rev 1.5.0 cockpit observation contract, `-C <path>` / `--directory <path>`
+target selection with converged single workspace discovery, the
+`sanho version --contract --json` handshake publishing 7 `read_schemas`,
+18 static `errors`, and root `observation_reads_hardened: true`, poll-safe
+read-only Git and registry execution (`siblings_status` on `status --json`
+with unchanged existing `version --json` and `version --verbose --json`
+outputs), fresh-binary E2E and integration verification, and English-only
+source skill guidance. The complete `make test` gate passed on the final
+remediated candidate.
 
-Gul pins Sanho by a lower bound only, `>= v0.2.10`. Every declared read
-document therefore stays additive-compatible in later releases; a breaking
-change needs a new schema major in the handshake and prior coordination with
-Gul. The dossier's ACO requirements and scenario matrix define acceptance
-evidence. Completing the member Tasks does not automatically complete the
-Epic; explicit acceptance and dossier closeout are still required. This
-registration authorizes planning, not implementation, publication, release,
-or installation.
+Master accepted Epic closeout with automated structural verification of
+`skills/use-sanho/` completed and manual host-agent scenario checks
+unperformed, and with `base_not_corroborated` verified through handshake
+metadata and unit guard/renderer coverage. Gul owns downstream consumer
+adoption and polling activation against `observation_reads_hardened: true`.
+No release, host installation, push, or real-remote operation is part of
+this closeout.
 
 ## Standalone tasks
 
