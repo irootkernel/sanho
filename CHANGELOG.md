@@ -4,6 +4,11 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ## v0.2.11 - Unreleased
 
+### Added
+
+- Add global `-C` / `--directory <path>` target selection for workspace
+  commands and converge workspace discovery onto one shared path.
+
 ### Changed
 
 - Pin checkout Go and Python toolchains with mise and distribution locks;

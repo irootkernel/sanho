@@ -79,6 +79,15 @@ Inside a managed workspace the output is scoped to that workspace's project;
 
 func runState(cmd *cobra.Command, all, asJSON bool) error {
 	ctx := cmd.Context()
+	var ws *workspace
+	var wsErr error
+	_, explicit := explicitWorkspacePath(ctx)
+	if explicit {
+		ws, wsErr = requireV2Workspace(ctx)
+		if wsErr != nil {
+			return finishCommand(cmd, nil, asJSON, wsErr)
+		}
+	}
 
 	file, err := openRegistry()
 	if err != nil {
@@ -92,9 +101,11 @@ func runState(cmd *cobra.Command, all, asJSON bool) error {
 	// `sanho state` reads the registry, which exists outside any
 	// workspace, so running it elsewhere is legitimate: it simply has no
 	// project to scope to and no clone to read heads from.
-	ws, wsErr := openWorkspace(ctx)
-	if wsErr != nil && !errors.Is(wsErr, errNotWorkspace) && !errors.Is(wsErr, errV1Workspace) {
-		return finishCommand(cmd, nil, asJSON, wsErr)
+	if !explicit {
+		ws, wsErr = openWorkspace(ctx)
+		if wsErr != nil && !errors.Is(wsErr, errNotWorkspace) && !errors.Is(wsErr, errV1Workspace) {
+			return finishCommand(cmd, nil, asJSON, wsErr)
+		}
 	}
 	inWorkspace := wsErr == nil
 

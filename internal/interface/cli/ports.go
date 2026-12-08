@@ -3,10 +3,8 @@ package cli
 // Workspace discovery and port wiring — the one place adapters are
 // built (docs/architecture.md "Package boundaries").
 //
-// A workspace is the current directory when it carries `.sanho.json`,
-// the same rule as v0.1: sanho is a per-checkout tool and the hooks
-// always run from the worktree root, so walking upward would only make
-// it possible to operate on a workspace by accident.
+// Sanho operates on the selected worktree root. Most commands require its
+// own configuration or the main checkout's configuration when borrowing.
 //
 // The adapters below exist here rather than in a use case because the
 // architecture gate forbids a usecase package from importing infra and
@@ -21,7 +19,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
@@ -41,90 +38,67 @@ const defaultHomeDirName = ".sanho"
 // workspace is a v0.1 one, and only `sanho migrate` can act on it.
 var errV1Workspace = errors.New(msgMigrateRequired)
 
-// errNotWorkspace is raised when the current directory carries no
-// `.sanho.json`.
+// errNotWorkspace is raised when a command cannot locate a managed workspace.
 var errNotWorkspace = errors.New(msgNotInWorkspace)
 
-// workspace is one resolved managed checkout and everything built from
-// it. Its zero value is never used; openWorkspace is the only constructor.
+// workspace binds the adapters for one resolved managed checkout.
 type workspace struct {
-	// root is THIS worktree's root — the directory the hooks run in and
-	// the docs live in. For a linked worktree it is the linked one.
-	root string
-	// configRoot is where `.sanho.json` was found. It equals root for an
-	// ordinary checkout and is the MAIN worktree root for a linked one
-	// (the private-clone contract as amended by F-H3), because `.sanho.json` is gitignored and
-	// therefore never travels into `git worktree add`.
-	//
-	// The split matters for exactly one thing: the registry key, which
-	// stays the main root so that N worktrees of one checkout are one
-	// registry row rather than N. Everything worktree-shaped — the base
-	// file, the sync note, the docs — stays on root.
-	configRoot string
-	// gitDir is `git rev-parse --git-dir` (worktree-private) and
-	// commonDir is `--git-common-dir` (shared by linked worktrees). The
-	// canonical clone lives under the common dir so linked worktrees
-	// share it (the private-clone contract); the sync note lives under the private dir.
-	gitDir    string
-	commonDir string
-
+	workspaceLocation
 	config wsstate.Config
 	repo   *appgit.Repo
 	// homeDir is the sanho home (~/.sanho unless SANHO_HOME).
 	homeDir string
 }
 
-// openWorkspace resolves the current directory as a managed workspace.
+// openWorkspace resolves the selected managed workspace.
 //
 // A v0.1 config is not an error here — LoadConfig reports it as
 // SchemaVersion 1 and this returns errV1Workspace, which each entry
 // point routes according to the legacy-workspace contract: hooks degrade, commands refuse, and
 // `sanho migrate` proceeds.
 func openWorkspace(ctx context.Context) (*workspace, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, fmt.Errorf("resolve the current directory: %w", err)
-	}
-	root, err := canonicalFilesystemPath(cwd)
-	if err != nil {
-		return nil, fmt.Errorf("resolve the current directory: %w", err)
-	}
-
-	configRoot, err := resolveConfigRoot(ctx, root)
+	target, err := resolveWorkspaceTarget(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	cfg, err := wsstate.LoadConfig(configRoot)
+	run := gitx.New(target.root)
+	loc, err := discoverWorkspace(ctx, target, run, managedWorkspace)
 	if err != nil {
 		return nil, err
 	}
-	cfg.ApplyDefaults()
-
-	ws := &workspace{root: root, configRoot: configRoot, config: cfg}
-	if err := ws.resolveGitDirs(ctx); err != nil {
+	cfg, err := loc.loadConfig()
+	if err != nil {
+		if errors.Is(err, wsstate.ErrConfigCorrupt) {
+			return &workspace{workspaceLocation: loc}, err
+		}
 		return nil, err
 	}
+	if err := loc.readGitDirs(ctx, run, true); err != nil {
+		return nil, err
+	}
+	return bindWorkspace(loc, cfg)
+}
+
+func bindWorkspace(loc workspaceLocation, cfg wsstate.Config) (*workspace, error) {
+	ws := &workspace{workspaceLocation: loc, config: cfg}
+	var err error
 	if ws.homeDir, err = resolveHome(); err != nil {
 		return nil, err
 	}
-	// WithInheritedIndexFile is the one place sanho asks for a
-	// repository-scoped git variable from its own environment, and it is
-	// asked for here rather than inherited silently. The commit hooks run
-	// inside a PARTIAL commit (`git commit -- docs`), where git points
-	// GIT_INDEX_FILE at a temporary index holding exactly what that
-	// commit will contain — which is what the provenance contract stamp and the commit-hook contract
-	// staged-marker gate must read. Every other runner in the process,
-	// including every command against the private canonical clone, has it
-	// scrubbed (see gitx.scrubbedEnvVars).
 	hooks, err := workspaceHookConfig(cfg)
 	if err != nil {
-		return nil, err
+		return ws, err
 	}
-	ws.repo = appgit.New(root, cfg.DocsDir, gitx.New(root, gitx.WithInheritedIndexFile())).WithHooks(hooks)
+	run := gitx.New(loc.root)
+	if !loc.explicit {
+		// Git sets GIT_INDEX_FILE to the partial commit's temporary index.
+		// Hooks use it for the staged-marker check and provenance trailers.
+		run = run.WithOptions(gitx.WithInheritedIndexFile())
+	}
+	ws.repo = appgit.New(loc.root, cfg.DocsDir, run).WithHooks(hooks)
 
 	if cfg.SchemaVersion == 1 {
-		return ws, errV1Workspace
+		return ws, loc.legacyError()
 	}
 	return ws, nil
 }
@@ -144,76 +118,6 @@ func workspaceHookConfig(cfg wsstate.Config) (appgit.HookConfig, error) {
 		return appgit.HookConfig{}, fmt.Errorf("%w: unknown hook_mode %q", wsstate.ErrConfigCorrupt, cfg.HookMode)
 	}
 	return appgit.HookConfig{Mode: mode, Dir: cfg.HookDir}, nil
-}
-
-// resolveConfigRoot finds the `.sanho.json` governing root.
-//
-// The ordinary answer is root itself. The other one is F-H3: `git
-// worktree add` produces a checkout with none of the gitignored files,
-// so a linked worktree never carries `.sanho.json` — and before this,
-// every hook in every linked worktree found no workspace and silently
-// did nothing. No marker gate, no provenance stamp, no publication, no
-// message. A tool that is installed and inert is worse than one that is
-// absent.
-//
-// So a directory with no config asks git for the MAIN worktree and uses
-// the config there. A main worktree with no config is simply not a
-// workspace, which is the same answer as before.
-//
-// The borrowing is allowed only for a directory that IS one of the
-// repository's worktrees, and checking that is M6. The previous version
-// took the first record of `git worktree list --porcelain` and stopped
-// there, so any SUBDIRECTORY of a checkout — `docs/`, `src/internal/`,
-// anywhere a user might be standing — resolved to the main worktree's
-// config and was treated as a workspace root. Every path built from it
-// then pointed at the wrong place: the base file, the docs pathspec, the
-// checkout target. sanho is a per-checkout tool and the hooks always run
-// from the top, so the honest answer for a subdirectory is "not a
-// workspace" — which is what it was before linked-worktree support
-// existed, and what it must stay.
-//
-// All records are compared rather than only the first, because the
-// question is "is this one of them", and the main worktree is separately
-// the first record git documents.
-func resolveConfigRoot(ctx context.Context, root string) (string, error) {
-	switch found, err := hasConfig(root); {
-	case err != nil:
-		return "", err
-	case found:
-		return root, nil
-	}
-
-	worktrees, err := worktreeRoots(ctx, root)
-	if err != nil || len(worktrees) == 0 {
-		return "", errNotWorkspace //nolint:nilerr // "not a workspace" is the answer for every failure to locate one
-	}
-	if !containsPath(worktrees, root) {
-		// A subdirectory of a checkout, not a checkout.
-		return "", errNotWorkspace
-	}
-	main := worktrees[0]
-	if main == root {
-		return "", errNotWorkspace
-	}
-	switch found, err := hasConfig(main); {
-	case err != nil:
-		return "", err
-	case !found:
-		return "", errNotWorkspace
-	}
-	return main, nil
-}
-
-// containsPath reports whether candidate is one of paths, comparing
-// resolved forms so that a symlinked temp directory (every macOS
-// `/var/...`) matches the `/private/var/...` git reports.
-func containsPath(paths []string, candidate string) bool {
-	for _, path := range paths {
-		if sameFilesystemPath(path, candidate) {
-			return true
-		}
-	}
-	return false
 }
 
 // canonicalFilesystemPath returns the stable identity used for workspace
@@ -241,72 +145,6 @@ func sameFilesystemPath(left, right string) bool {
 	leftCanonical, leftErr := canonicalFilesystemPath(left)
 	rightCanonical, rightErr := canonicalFilesystemPath(right)
 	return leftErr == nil && rightErr == nil && leftCanonical == rightCanonical
-}
-
-func hasConfig(dir string) (bool, error) {
-	switch _, err := os.Stat(filepath.Join(dir, wsstate.ConfigFileName)); {
-	case err == nil:
-		return true, nil
-	case os.IsNotExist(err):
-		return false, nil
-	default:
-		return false, fmt.Errorf("read %s: %w", wsstate.ConfigFileName, err)
-	}
-}
-
-// worktreeRoots reads every record of `git worktree list --porcelain`,
-// main worktree first (git's documented order).
-func worktreeRoots(ctx context.Context, dir string) ([]string, error) {
-	res, err := gitx.New(dir).RunExit(ctx, "worktree", "list", "--porcelain")
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		detail := strings.TrimSpace(string(res.Stderr))
-		if detail == "" {
-			detail = fmt.Sprintf("git exited %d", res.ExitCode)
-		}
-		return nil, fmt.Errorf("list git worktrees: %s", detail)
-	}
-	var roots []string
-	for _, line := range strings.Split(string(res.Stdout), "\n") {
-		if path, ok := strings.CutPrefix(strings.TrimSpace(line), "worktree "); ok {
-			if canonical, canonicalErr := canonicalFilesystemPath(path); canonicalErr == nil {
-				path = canonical
-			}
-			roots = append(roots, filepath.Clean(path))
-		}
-	}
-	return roots, nil
-}
-
-// resolveGitDirs asks git for both directory forms at once. A workspace
-// that is not inside a git repository is a configuration error worth
-// naming plainly: every v0.2 mechanism is built on git.
-func (w *workspace) resolveGitDirs(ctx context.Context) error {
-	run := gitx.New(w.root)
-
-	gitDir, err := run.Line(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return fmt.Errorf("%s is not inside a git repository: %w", w.root, err)
-	}
-	if canonical, canonicalErr := canonicalFilesystemPath(gitDir); canonicalErr == nil {
-		gitDir = canonical
-	}
-	w.gitDir = gitDir
-
-	common, err := run.Line(ctx, "rev-parse", "--git-common-dir")
-	if err != nil {
-		return fmt.Errorf("resolve the git common directory of %s: %w", w.root, err)
-	}
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(w.root, common)
-	}
-	if canonical, canonicalErr := canonicalFilesystemPath(common); canonicalErr == nil {
-		common = canonical
-	}
-	w.commonDir = filepath.Clean(common)
-	return nil
 }
 
 // resolveHome resolves the sanho home: SANHO_HOME when set (must be an

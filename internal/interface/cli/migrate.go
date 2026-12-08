@@ -100,12 +100,17 @@ stops or reconfigures the v0.1 daemon; it prints the command to do that.`,
 func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) error {
 	ctx := cmd.Context()
 
-	root, err := requireGitWorktreeRoot(ctx)
+	loc, err := discoverLocalWorktree(ctx)
 	if err != nil {
 		return err
 	}
-	config, err := wsstate.LoadConfig(root)
+	root := loc.root
+	config, err := loc.loadConfig()
 	if err != nil {
+		return err
+	}
+	run := gitx.New(root)
+	if err := loc.readGitDirs(ctx, run, true); err != nil {
 		return err
 	}
 	if config.SchemaVersion != 1 {
@@ -114,7 +119,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 		// report "already migrated" while the clone or the hooks were
 		// still missing — a workspace that looks migrated and behaves like
 		// nothing at all. Re-enter unless every step actually landed.
-		complete, checkErr := migrationComplete(ctx, root, config)
+		complete, checkErr := migrationComplete(ctx, loc, config)
 		if checkErr != nil {
 			return checkErr
 		}
@@ -126,7 +131,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 			return nil
 		}
 	}
-	repo := appgit.New(root, config.DocsDir, gitx.New(root))
+	repo := appgit.New(root, config.DocsDir, run)
 	hooks, err := detectHookConfig(ctx, repo, manageHooks)
 	if err != nil {
 		return err
@@ -150,10 +155,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 	// that is still recognizably v0.1 and that re-running completes.
 	// Writing it first — the previous order — made every failure produce
 	// a workspace v0.2 refused to migrate and v0.1 could no longer read.
-	site, err := openMigrationSite(ctx, root, legacy.DocsDir, docsRepoURL, hooks)
-	if err != nil {
-		return err
-	}
+	site := newMigrationSite(loc, legacy.DocsDir, docsRepoURL, hooks)
 	preserved, err := preserveLegacyDaemonState()
 	if err != nil {
 		return err
@@ -256,31 +258,15 @@ type migrationSite struct {
 // statePort is migrate's guarded state adapter.
 func (m migrationSite) statePort() statePort { return m.workspace.statePort() }
 
-func openMigrationSite(ctx context.Context, root, docsDir, docsRepoURL string, hooks appgit.HookConfig) (migrationSite, error) {
-	run := gitx.New(root)
-	common, err := run.Line(ctx, "rev-parse", "--git-common-dir")
-	if err != nil {
-		return migrationSite{}, fmt.Errorf("resolve the git common directory of %s: %w", root, err)
-	}
-	if !filepath.IsAbs(common) {
-		common = filepath.Join(root, common)
-	}
-	gitDir, err := run.Line(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return migrationSite{}, fmt.Errorf("%s is not inside a git repository: %w", root, err)
-	}
-
-	repo := appgit.New(root, docsDir, run).WithHooks(hooks)
+func newMigrationSite(loc workspaceLocation, docsDir, docsRepoURL string, hooks appgit.HookConfig) migrationSite {
+	repo := appgit.New(loc.root, docsDir, gitx.New(loc.root)).WithHooks(hooks)
 	site := migrationSite{
-		commonDir: filepath.Clean(common),
-		gitDir:    gitDir,
+		commonDir: loc.commonDir,
+		gitDir:    loc.gitDir,
 		repo:      repo,
 	}
 	site.workspace = &workspace{
-		root:       root,
-		configRoot: root,
-		gitDir:     gitDir,
-		commonDir:  site.commonDir,
+		workspaceLocation: loc,
 		config: wsstate.Config{
 			DocsRepoURL: docsRepoURL,
 			DocsDir:     repo.DocsDir(),
@@ -289,20 +275,17 @@ func openMigrationSite(ctx context.Context, root, docsDir, docsRepoURL string, h
 		},
 		repo: repo,
 	}
-	return site, nil
+	return site
 }
 
 // migrationComplete reports whether a v2 workspace really finished
 // migrating: config, clone, and all six hooks (F-H8b).
-func migrationComplete(ctx context.Context, root string, config wsstate.Config) (bool, error) {
+func migrationComplete(ctx context.Context, loc workspaceLocation, config wsstate.Config) (bool, error) {
 	hooks, err := workspaceHookConfig(config)
 	if err != nil {
 		return false, err
 	}
-	site, err := openMigrationSite(ctx, root, config.DocsDir, config.DocsRepoURL, hooks)
-	if err != nil {
-		return false, err
-	}
+	site := newMigrationSite(loc, config.DocsDir, config.DocsRepoURL, hooks)
 	if _, err := canonical.Open(site.commonDir, config.DocsRepoURL); err != nil {
 		return false, nil //nolint:nilerr // an absent clone means "not finished", not a failure
 	}

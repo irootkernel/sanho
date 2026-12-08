@@ -92,12 +92,17 @@ func newInitCmd() *cobra.Command {
 func runInit(cmd *cobra.Command, opts initOptions) error {
 	ctx := cmd.Context()
 
-	root, err := requireGitWorktreeRoot(ctx)
+	loc, err := discoverLocalWorktree(ctx)
 	if err != nil {
 		return err
 	}
+	root := loc.root
 	if opts.project == "" {
 		return fmt.Errorf("--project is required")
+	}
+	run := gitx.New(root)
+	if err := loc.readGitDirs(ctx, run, true); err != nil {
+		return err
 	}
 	file, err := openRegistry()
 	if err != nil {
@@ -120,7 +125,7 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	if _, err := os.Stat(filepath.Join(root, wsstate.ConfigFileName)); err == nil && !opts.force {
 		return fmt.Errorf("%s already exists in %s; rerun with --force to reinitialize", wsstate.ConfigFileName, root)
 	}
-	repo := appgit.New(root, opts.docsDir, gitx.New(root))
+	repo := appgit.New(root, opts.docsDir, run)
 	hooks, err := detectHookConfig(ctx, repo, opts.manageHooks)
 	if err != nil {
 		return err
@@ -130,7 +135,7 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	// the docs dirty by construction, so asking about the docs first
 	// would answer a state that is really about the sync with advice that
 	// does not end it.
-	if err := refuseInitWhileSyncing(ctx, root); err != nil {
+	if err := refuseInitWhileSyncing(loc.gitDir); err != nil {
 		return err
 	}
 	if opts.force {
@@ -188,7 +193,11 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	if err := wsstate.SaveConfig(root, config); err != nil {
 		return err
 	}
-	ws, err := openWorkspace(ctx)
+	config, err = loc.loadConfig()
+	if err != nil {
+		return rollback(err)
+	}
+	ws, err := bindWorkspace(loc, config)
 	if err != nil {
 		return rollback(err)
 	}
@@ -295,11 +304,7 @@ func normalizeDocsDir(docsDir string) (string, error) {
 // this function's business: it answers only for the note's existence,
 // and an unreadable one counts, because "the sync state is unknown" is
 // not a state to re-initialize over.
-func refuseInitWhileSyncing(ctx context.Context, root string) error {
-	gitDir, err := gitx.New(root).Line(ctx, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return nil //nolint:nilerr // requireGitWorktreeRoot has already vouched for the directory
-	}
+func refuseInitWhileSyncing(gitDir string) error {
 	if _, exists, noteErr := wsstate.LoadSyncNote(gitDir); exists || noteErr != nil {
 		return errors.New(msgCleanSyncInProgress)
 	}
@@ -326,34 +331,6 @@ func refuseForceOnDirtyDocs(ctx context.Context, root, docsDir string) error {
 		return nil
 	}
 	return fmt.Errorf("--force replaces %s with canonical content, and it has uncommitted changes; commit or stash your docs changes first", docsDir)
-}
-
-// requireGitWorktreeRoot resolves the current directory and insists it
-// is the top of a git worktree. Every v0.2 mechanism — hooks, trees,
-// provenance — is built on git, and the hooks always run from the top,
-// so initializing anywhere else would produce a workspace whose own
-// hooks could not find it.
-func requireGitWorktreeRoot(ctx context.Context) (string, error) {
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("resolve the current directory: %w", err)
-	}
-	root, err := canonicalFilesystemPath(cwd)
-	if err != nil {
-		return "", fmt.Errorf("resolve the current directory: %w", err)
-	}
-
-	top, err := gitx.New(root).Line(ctx, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", fmt.Errorf("%s is not inside a git repository; run 'git init' first", root)
-	}
-	if canonical, canonicalErr := canonicalFilesystemPath(top); canonicalErr == nil {
-		top = canonical
-	}
-	if top != root {
-		return "", fmt.Errorf("a sanho workspace must be initialized at the repository root (%s), not at %s", top, root)
-	}
-	return root, nil
 }
 
 func gitUserEmail(ctx context.Context, root string) (string, error) {

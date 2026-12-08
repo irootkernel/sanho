@@ -123,13 +123,11 @@ func newDoctorCmd() *cobra.Command {
 // the config itself is reported as the warning it is.
 func runDoctor(cmd *cobra.Command, fix, asJSON bool) error {
 	ctx := cmd.Context()
-	ws, configErr := requireV2Workspace(ctx)
+	ws, configErr := openWorkspace(ctx)
 	if configErr != nil {
-		var degraded *workspace
-		if ws, degraded = nil, degradedWorkspace(ctx, configErr); degraded == nil {
+		if !errors.Is(configErr, wsstate.ErrConfigCorrupt) || !degradeWorkspace(ctx, ws) {
 			return finishCommand(cmd, nil, asJSON, configErr)
 		}
-		ws = degraded
 	}
 
 	var out report
@@ -167,37 +165,23 @@ func runDoctor(cmd *cobra.Command, fix, asJSON bool) error {
 	return nil
 }
 
-// degradedWorkspace assembles just enough workspace for doctor's other
-// checks when the config cannot be read.
-//
-// Only a CORRUPT config is degraded this way. "Not a workspace" and "a
-// v0.1 workspace" are answers rather than damage — each has its own
-// message naming the one command that works — so both keep failing the
-// command outright.
-func degradedWorkspace(ctx context.Context, configErr error) *workspace {
-	if !errors.Is(configErr, wsstate.ErrConfigCorrupt) {
-		return nil
+// degradeWorkspace keeps the discovered worktree and config roots and
+// supplies defaults for doctor's checks when a workspace config is corrupt.
+func degradeWorkspace(ctx context.Context, ws *workspace) bool {
+	run := gitx.New(ws.root)
+	if ws.gitDir == "" {
+		if err := ws.readGitDirs(ctx, run, true); err != nil {
+			return false
+		}
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil
-	}
-	root, err := filepath.Abs(cwd)
-	if err != nil {
-		return nil
-	}
-	config := wsstate.Config{}
-	config.ApplyDefaults()
-
-	ws := &workspace{root: root, configRoot: root, config: config}
-	if err := ws.resolveGitDirs(ctx); err != nil {
-		return nil
-	}
+	var err error
 	if ws.homeDir, err = resolveHome(); err != nil {
-		return nil
+		return false
 	}
-	ws.repo = appgit.New(root, config.DocsDir, gitx.New(root))
-	return ws
+	ws.config = wsstate.Config{}
+	ws.config.ApplyDefaults()
+	ws.repo = appgit.New(ws.root, ws.config.DocsDir, run)
+	return true
 }
 
 // checkGitVersion reports the installed git. the merge contract decided against

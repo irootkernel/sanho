@@ -85,12 +85,16 @@ func Run(info BuildInfo, args []string, stdout, stderr io.Writer) (code int) {
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	targetHelpErr := bindWorkspaceTarget(root, args)
 
 	// ExecuteC rather than Execute for the command it resolved: an
 	// argument cobra rejects never reaches RunE, so this is the only
 	// place that still knows both which command was meant and what it
 	// was handed.
 	cmd, err := root.ExecuteC()
+	if err == nil {
+		err = *targetHelpErr
+	}
 	if err == nil {
 		return exitSuccess
 	}

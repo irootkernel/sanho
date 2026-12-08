@@ -161,6 +161,16 @@ func TestJSONEnvelopeSurvivesAFlagErrorBeforeTheJSONFlag(t *testing.T) {
 	}
 }
 
+func TestLogMissingCountWritesJSONEnvelope(t *testing.T) {
+	code, stdout, _ := runCLI("log", "-n", "--json")
+	if code != exitUser {
+		t.Fatalf("exit = %d, want %d", code, exitUser)
+	}
+	if got := requireEnvelope(t, "log -n --json", stdout); got != codeInvalidArguments {
+		t.Errorf("error.code = %q, want %q", got, codeInvalidArguments)
+	}
+}
+
 // TestUnparseableJSONFlagValueWritesTheJSONEnvelope is the case that
 // distinguishes "asked for prose" from "asked for nothing parseable".
 // `--json=false` is a choice and gets prose; `--json=maybe` is the

@@ -710,9 +710,10 @@ and exact allowed/unexpected paths are the initial comparison evidence.
 
 ## Cockpit observation contract (planned)
 
-This is the planned EPIC-004 interface. TASK-013 delivers `-C`, TASK-014
-delivers the handshake, and TASK-015 hardens reads and adds `siblings_status`.
-The existing command sections describe the current CLI.
+The [exact worktree target](architecture.md#exact-worktree-target) is available
+as `-C <path>` or `--directory <path>`. A JSON-capable command invoked with
+`--json` uses the native error envelope for target refusals. TASK-014 will
+deliver the handshake. TASK-015 will harden reads and add `siblings_status`.
 
 The shared contract is Gul's [Aquarium interface set v1, Rev 1.5.0][gul-i4],
 `docs/aquarium-interfaces/README.md` at

@@ -32,20 +32,6 @@ work.
   The distributed skill must retain its local references. Keep behavioral contract
   tests and real recovery scenarios; matching prose cannot replace them.
 
-## Workspace discovery convergence
-
-- **Owner:** Workspace discovery in `internal/interface/cli/ports.go` and
-  `internal/interface/cli/inspection_workspace.go`.
-- **Impact:** Inspection uses a strict runner and preserves whitespace in Git
-  paths. Ordinary discovery has older parsing and error-classification rules.
-  Keeping separate implementations makes future path fixes easier to miss.
-- **Reason for deferral:** Inspection's current contract is verified. Sharing
-  discovery also requires deciding how ordinary commands handle discovery
-  failures and unusual worktree paths, beyond the inspection delivery.
-- **Re-entry:** When ordinary worktree-path behavior is revised, consolidate
-  parsing behind an injected runner and verify both policies, including linked
-  worktrees with trailing whitespace and operational Git failures.
-
 ## Legacy sync mode error codes
 
 - **Owner:** `syncFlags.mode` in `internal/interface/cli/sync.go` and the CLI

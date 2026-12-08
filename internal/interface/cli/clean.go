@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 
 	"github.com/spf13/cobra"
@@ -245,7 +246,7 @@ func renderCleanPlan(out io.Writer, plan cleanPlan, dryRun bool) {
 // minimally complete v1/v2 config. Missing/prunable roots and corrupt configs
 // do not keep shared resources alive.
 func otherManagedWorktreeRoots(ctx context.Context, ws *workspace) ([]string, error) {
-	roots, err := worktreeRoots(ctx, ws.root)
+	roots, err := worktreeRoots(ctx, gitx.New(ws.root))
 	if err != nil {
 		return nil, err
 	}

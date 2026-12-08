@@ -631,9 +631,10 @@ defines the declared reads and the build signal for D34.
 
 ### Exact worktree target
 
-TASK-013 adds `-C <path>` for `init`, `status`, `diff`, `log`, `show`,
-`preview`, `check`, `state` without `--all`, `sync` including `--inspect`,
-`pull`, `clean`, `doctor`, and `migrate`. Target-less commands, including
+`-C <path>` (`--directory <path>`) selects the workspace for `init`, `status`,
+`diff`, `log`, `show`, `preview`, `check`, `state` without `--all`, `sync`
+including `--inspect`, `pull`, `clean`, `doctor`, and `migrate`. The flag can
+appear before or after the command. Target-less commands, including
 `version`, `state --all`, `project`, `workspace`, and the hook entrypoints,
 reject the flag before opening a workspace or registry. An empty or missing
 operand and an unsupported use of `-C` are `invalid_arguments`, exit 1.
@@ -647,18 +648,18 @@ root, which `init` accepts. Validate explicit targets before side effects.
 Never search for a parent workspace or change the process working directory.
 JSON-capable invocations that request JSON use the native error envelope.
 
-Use one discovery path with an injected Git runner for ordinary commands,
-inspection, `doctor` including degraded configuration, and `init`.
-Parse `git worktree list --porcelain -z` by record delimiter and strip only
-Git's final delimiter from single-path output. Preserve whitespace and
-non-ASCII path bytes. Keep Git and I/O causes through discovery. With no
-flag, ordinary linked-worktree lookup keeps its existing `not_in_workspace`
+Ordinary commands, inspection, `doctor` and `init` share workspace discovery
+with their own Git execution policies. Discovery parses the NUL-delimited
+output of `git worktree list --porcelain -z` and strips only Git's final LF
+from single-path output. This preserves whitespace and non-ASCII path bytes.
+With no flag, ordinary linked-worktree lookup keeps its `not_in_workspace`
 classification on discovery failure, and strict inspection surfaces
 operational Git failures. Explicit target resolution distinguishes absence
 from operational failure. Preserve the legacy and corrupt configuration
 rules, linked-worktree config borrowing, the selected worktree's base and
 sync note, the shared clone, and the main checkout's registry identity.
-No-flag hooks retain the inherited index behavior.
+Explicit targets use the selected worktree's own index. No-flag hooks still
+use the index inherited from Git for partial commits.
 
 After cutover, Gul supplies `-C` with the absolute registered root for
 `target: "worktree"`. The interim mapping runs from the exact root. For
