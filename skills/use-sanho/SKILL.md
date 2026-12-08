@@ -85,6 +85,9 @@ manual edits to Sanho-managed state.
 
 ## Read only the reference needed
 
+- [Targeted JSON reads](references/inspection.md#select-a-worktree-and-read-the-contract):
+  use for an explicit workspace target or when the installed read capabilities
+  or sibling list availability matter.
 - [Inspection](references/inspection.md): local sync completion, diff, history,
   provenance, commit contents, push preview, or explicit policy checks. Read the
   relevant section.

@@ -5,6 +5,7 @@ Sanho exposes stable machine-readable documents for:
 ```bash
 sanho version --json
 sanho version --verbose --json
+sanho version --contract --json
 sanho status --json
 sanho state --json
 sanho state --all --json
@@ -247,6 +248,8 @@ is local and independent from the canonical relationship.
 Sibling rows have `workspace_id`, `base_commit`, `base_tree`, `vs_mine`,
 `vs_head`, `actor_email`, and RFC3339 `last_updated_at`. They are observations
 from the registry and may be `unknown` when the local clone lacks their objects.
+Use [`siblings_status`](#sibling-list-availability) to determine whether the
+list is complete.
 
 `working_copy` covers staged, unstaged, and untracked paths under the configured
 docs directory. `local_readiness` applies the same local guard precedence as

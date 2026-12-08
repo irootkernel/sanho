@@ -92,7 +92,8 @@ func TestObservationRegistryPrecedence(t *testing.T) {
 	absentHome := filepath.Join(t.TempDir(), "absent")
 	backupHome := filepath.Join(t.TempDir(), "backup-only")
 	mkdirAll(t, backupHome)
-	backup := `{"version":2,"projects":{"backup":{"docs_repo_url":"local"}},"workspaces":{"product:/sibling":{"project":"product","local_path":"/sibling"}}}`
+	backup := `{"version":2,"projects":{"backup":{"docs_repo_url":"local"}},"workspaces":{"product:/sibling":{"project":"product","local_path":"/sibling","actor_email":"sibling@example.test","last_updated_at":"2026-01-02T03:04:05Z"}}}`
+	neutralDir := t.TempDir()
 	writeFile(t, filepath.Join(backupHome, "state.json.bak"), backup)
 	const (
 		known   = `{"known":true,"reason":null}`
@@ -149,12 +150,24 @@ func TestObservationRegistryPrecedence(t *testing.T) {
 			if status.Siblings == nil || len(status.Siblings) != tc.siblings {
 				t.Fatalf("siblings = %s, want %d rows in an array", fields["siblings"], tc.siblings)
 			}
+			if tc.siblings == 1 {
+				var row map[string]any
+				parseObservationJSON(t, string(status.Siblings[0]), &row)
+				want := map[string]any{
+					"workspace_id": "product:/sibling", "base_commit": "", "base_tree": "",
+					"vs_mine": "unknown", "vs_head": "unknown", "actor_email": "sibling@example.test",
+					"last_updated_at": "2026-01-02T03:04:05Z",
+				}
+				if !reflect.DeepEqual(row, want) {
+					t.Fatalf("backup sibling = %s, want %v", status.Siblings[0], want)
+				}
+			}
 			for _, key := range []string{"base", "relation", "publication", "sync_preview", "working_copy", "local_readiness"} {
 				if !bytes.Equal(fields[key], baseFields[key]) {
 					t.Errorf("registry outcome changed %s: %s", key, fields[key])
 				}
 			}
-			state := fixture.run(fixture.app, "state", "--all", "--json")
+			state := fixture.run(neutralDir, "state", "--all", "--json")
 			if tc.stateError != "" {
 				requireObservationError(t, state, tc.stateError)
 			} else {
@@ -182,10 +195,13 @@ func TestObservationRegistryPrecedence(t *testing.T) {
 			}
 			if tc.name == "corrupt with backup" {
 				fixture.sanho(fixture.app, "project", "add", "writer", "--docs-repo-url", "local-writer")
-				if observationFileMode(t, fixture.home) != 0700 || observationFileMode(t, primary) != 0600 {
-					t.Fatal("writer failed to secure the home and primary")
+				if observationFileMode(t, fixture.home) != 0700 || observationFileMode(t, primary) != 0600 || observationFileMode(t, backupPath) != 0600 {
+					t.Fatal("writer failed to secure the home and registry files")
 				}
-				assertObservedProjects(t, fixture.sanho(fixture.app, "state", "--all", "--json"), "backup", "writer")
+				if readFile(t, primary) != readFile(t, backupPath) {
+					t.Fatal("writer left different registry copies after restoration")
+				}
+				assertObservedProjects(t, fixture.sanho(neutralDir, "state", "--all", "--json"), "backup", "writer")
 			}
 		})
 	}

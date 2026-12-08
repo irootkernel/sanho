@@ -334,8 +334,9 @@ The lock wait is bounded. Find the process holding `~/.sanho/state.lock` before
 retrying; never delete the lock file as a bypass.
 
 If the primary registry is corrupt, preserve both files before inspection.
-Sanho may recover from `state.json.bak` where supported. If both are corrupt,
-follow [Recovery](recovery.md#registry-recovery).
+`status` and `state` can read a valid backup without changing either file.
+Registry writers can restore the primary from that backup. If both files are
+corrupt, follow [Recovery](recovery.md#registry-recovery).
 
 ### Hook mismatch
 

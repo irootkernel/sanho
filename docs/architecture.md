@@ -333,7 +333,8 @@ owned state.
 
 ## Concurrency
 
-- Registry read/modify/write operations hold `state.lock`.
+- Registry writers hold `state.lock`. Observation reads take it when the
+  primary is present or unreadable.
 - Canonical merge helpers hold the shared clone lock.
 - Publication is serialized across machines by remote compare-and-swap.
 - State files are written atomically; partial primary files fall back to the
@@ -618,13 +619,15 @@ rewrites it. The regular status report remains the lightweight existing view;
 full inspection is conditional, not an additional mandatory command at every
 commit or push boundary.
 
-## Cockpit observation execution (planned)
+<a name="cockpit-observation-execution-planned"></a>
+
+## Cockpit observation execution
 
 EPIC-004 uses Gul's [Aquarium interface set v1, Rev 1.5.0][gul-observation],
 `docs/aquarium-interfaces/README.md` at
 `6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c`. See §6 for read effects and
 §9 for target registration. The
-[planned CLI contract](cli-json.md#cockpit-observation-contract-planned)
+[CLI contract](cli-json.md#cockpit-observation-contract)
 defines the declared reads and the build signal for D34.
 
 [gul-observation]: https://github.com/irootkernel/gul/blob/6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c/docs/aquarium-interfaces/README.md

@@ -5,6 +5,34 @@ Read the section that answers the request. For commands that support
 the last fetched snapshot, which must be reported as cached. The current-state
 policy check below fetches automatically.
 
+## Select a worktree and read the contract
+
+Pass `-C` and the selected worktree root as separate arguments. A subdirectory
+returns `not_in_workspace`. Without `-C`, run from the exact worktree root.
+Use a neutral working directory and omit `-C` for target-less commands such as
+the handshake and `state --all`.
+
+```bash
+sanho version --contract --json
+sanho -C "$worktree_root" status --json
+sanho state --all --json
+```
+
+Probe the installed binary when capability matters. The handshake declares
+the read commands, target types, schemas, and error metadata. Boolean
+`observation_reads_hardened: true` advertises the Git and registry protections
+for observation reads. An older binary can reject `--contract`. Use its
+supported on-request reads from the exact worktree root and report that the
+handshake is unavailable. Gul owns the decision to enable background polling.
+
+Read `siblings_status` before interpreting `siblings`. `known: true` with a
+null reason means the registry view is complete, including when it is empty.
+`registry_backup` means a valid backup supplied the list without repairing the
+primary. `known: false` with `registry_lock_timeout` or `registry_unreadable`
+means the list is unavailable. A missing `siblings_status` on an older binary
+leaves completeness unknown. Individual sibling relations can be `unknown`
+even when the list is complete.
+
 ## Inspect sync completion
 
 For an active-sync diagnosis or uncertainty about completion, run
