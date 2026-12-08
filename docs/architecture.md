@@ -618,6 +618,149 @@ rewrites it. The regular status report remains the lightweight existing view;
 full inspection is conditional, not an additional mandatory command at every
 commit or push boundary.
 
+## Cockpit observation execution (planned)
+
+EPIC-004 uses Gul's [Aquarium interface set v1, Rev 1.5.0][gul-observation],
+`docs/aquarium-interfaces/README.md` at
+`6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c`. See §6 for read effects and
+§9 for target registration. The
+[planned CLI contract](cli-json.md#cockpit-observation-contract-planned)
+defines the declared reads and the build signal for D34.
+
+[gul-observation]: https://github.com/irootkernel/gul/blob/6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c/docs/aquarium-interfaces/README.md
+
+### Exact worktree target
+
+TASK-013 adds `-C <path>` for `init`, `status`, `diff`, `log`, `show`,
+`preview`, `check`, `state` without `--all`, `sync` including `--inspect`,
+`pull`, `clean`, `doctor`, and `migrate`. Target-less commands, including
+`version`, `state --all`, `project`, `workspace`, and the hook entrypoints,
+reject the flag before opening a workspace or registry. An empty or missing
+operand and an unsupported use of `-C` are `invalid_arguments`, exit 1.
+
+Resolve relative paths against the original working directory. Compare the
+physical directory with Git's exact worktree root so a symlink to the root
+works. A missing path, file, non-repository directory, subdirectory, or bare
+repository reports `not_in_workspace`, exit 1. Commands that need a Sanho
+configuration also report `not_in_workspace` at an unconfigured worktree
+root, which `init` accepts. Validate explicit targets before side effects.
+Never search for a parent workspace or change the process working directory.
+JSON-capable invocations that request JSON use the native error envelope.
+
+Use one discovery path with an injected Git runner for ordinary commands,
+inspection, `doctor` including degraded configuration, and `init`.
+Parse `git worktree list --porcelain -z` by record delimiter and strip only
+Git's final delimiter from single-path output. Preserve whitespace and
+non-ASCII path bytes. Keep Git and I/O causes through discovery. With no
+flag, ordinary linked-worktree lookup keeps its existing `not_in_workspace`
+classification on discovery failure, and strict inspection surfaces
+operational Git failures. Explicit target resolution distinguishes absence
+from operational failure. Preserve the legacy and corrupt configuration
+rules, linked-worktree config borrowing, the selected worktree's base and
+sync note, the shared clone, and the main checkout's registry identity.
+No-flag hooks retain the inherited index behavior.
+
+After cutover, Gul supplies `-C` with the absolute registered root for
+`target: "worktree"`. The interim mapping runs from the exact root. For
+`target: "none"` and the handshake, Gul omits `-C` and uses a fixed neutral
+non-repository working directory. There, `state --all --json` returns the
+registry without a workspace-derived `projects[].head`. Operator calls
+without `-C` retain their current behavior, including `state --all` inside
+a workspace.
+
+### Read effects and Git execution
+
+At the baseline, `status` and `state` can create the registry home, force
+mode `0700`, take the exclusive registry lock, and restore a corrupt
+primary. D34 keeps registry-opening cockpit reads on request until
+TASK-015 removes creation, mode changes, and repair from the observation
+path. Ordinary `status` can take optional index locks and run configured
+fsmonitor or clean/process filters. `doctor` and `check` are Mac CLI
+commands outside the observation profile. `check --require-clean` retains
+its native Git evaluation and exit behavior.
+
+TASK-015 applies the command-scoped controls from the
+[inspection boundary](#read-only-boundary) to `status` and `preview`
+application reads and private clone import and merge. Use
+`--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`,
+set `core.fsmonitor=false`, `gc.auto=0`, and `maintenance.auto=false`, and
+disable hooks, external diff and textconv, trace destinations, and lazy
+fetch. The protected paths leave application docs, the real index, refs,
+operation metadata, configuration, base, and sync note untouched. The
+writer and hook paths retain their current Git policies.
+
+Before `status` checks cleanliness or normalizes into a scratch index,
+inspect effective attributes on affected tracked and untracked paths under
+the configured docs root. Refuse applicable external clean/process filters
+and keep Git's built-in conversions. An unrelated global filter does not
+block the check. Refuse indexed gitlinks and nested repositories under the
+docs root before Git can invoke their filters. When the clean check is
+blocked, report `working_copy.known: false` and use `working_copy_unknown`
+where readiness depends on the missing fact. If only normalization is
+blocked, preserve the observed cleanliness and report `working_copy_unknown`
+for dependent pull readiness. Retain the existing readiness precedence.
+Stop the affected observation if a detected configuration change invalidates
+admission.
+
+Run observation `FetchFromApp` only against the selected local app Git
+directory, with command-scoped configuration and
+`-c protocol.allow=never -c protocol.file.allow=always`. The source guard
+must also prevent `url.*.insteadOf` from redirecting the fetch to a different
+local repository. Use Git's configuration and transport controls for import
+and `git merge-tree --write-tree` without adding custom URL rewrite or
+merge-driver parsers.
+
+Refuse the observation merge if effective configuration enables
+`merge.renormalize` or sets an external merge driver applicable to the docs
+inputs. This is an intentional compatibility boundary where a safe,
+helper-free merge equivalent to publish cannot be established. On refusal,
+`status` reports `sync_preview.known: false` and `preview` uses its existing
+failure path (`canonical_unreachable`, exit 1). A refused import uses
+`internal`, exit 1. Use real `git merge-tree --write-tree` coverage with
+helper sentinels to prove admitted merges run neither external merge
+drivers nor renormalization filters before advertising a hardened build.
+
+The default `status` and `preview` reads may import an app tip, update
+private `FETCH_HEAD`, write derived merge objects and temporary helper refs,
+and take `sanho-merge.lock` in the private clone. These are `cache` and
+`lock` effects. Canonical publication refs stay unchanged.
+`sync --inspect` can use a disposable scratch index and write unreferenced
+derived app objects, which is why it declares `local_effects: ["cache"]`.
+`status` may use the same kind of scratch cache. The bounded registry lock
+is a `lock` effect of `status` and `state --all`. `log` and `show` read from
+the existing clone. Target-less `version` reads build metadata.
+
+A successful `--refresh` or Mac-only `check --require-current` uses the
+shared `Fetch` path. It fetches and prunes private-clone tracking refs,
+writes `FETCH_HEAD`, and records the last-fetch timestamp. These cache
+writes belong to the network-flag invocation. The handshake's
+`local_effects` describes reads without those flags. Gul supplies the §9
+environment and omits the flags.
+
+### Registry observation
+
+TASK-015 uses the [existing registry layout](#state-and-persistence).
+An absent `SANHO_HOME` or `state.json` yields an empty view before any home
+or lock creation, even if `state.json.bak` exists by itself. For a present
+or unreadable primary in an existing home, take the writer's bounded
+exclusive `state.lock` and apply this order under the lock:
+
+1. Use a valid v2 primary.
+2. For a recognized v1 primary, `state` projects the legacy records in
+   memory and `status` reports `registry_unreadable`. This primary takes
+   precedence over a v2 backup.
+3. For a corrupt or unreadable primary or unsupported schema version, use
+   a valid v2 backup in memory. If there is no valid backup, `status`
+   reports `registry_unreadable` and `state` returns `internal`, exit 1.
+
+On lock timeout, `state` returns `registry_lock_timeout`, exit 1, and
+`status` reports the same reason inside its successful document when the
+rest of the read succeeds. See the
+[sibling availability field](cli-json.md#sibling-list-availability).
+Observation preserves the home mode and both registry files' bytes and modes.
+Writers retain the same lock, `0700` enforcement, atomic writes, and primary
+restore.
+
 ## Related documentation
 
 - [Operations](operations.md)

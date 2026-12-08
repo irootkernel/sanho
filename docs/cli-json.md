@@ -708,6 +708,196 @@ Inspection does not introduce another value into the existing sync `status`
 vocabulary. File-content/patch viewing is not required by this Epic: tree OIDs
 and exact allowed/unexpected paths are the initial comparison evidence.
 
+## Cockpit observation contract (planned)
+
+This is the planned EPIC-004 interface. TASK-013 delivers `-C`, TASK-014
+delivers the handshake, and TASK-015 hardens reads and adds `siblings_status`.
+The existing command sections describe the current CLI.
+
+The shared contract is Gul's [Aquarium interface set v1, Rev 1.5.0][gul-i4],
+`docs/aquarium-interfaces/README.md` at
+`6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c`. See §§2.3–2.5, 6, 7.7–7.8,
+and 9–11, including D27, D34, and D51.
+
+[gul-i4]: https://github.com/irootkernel/gul/blob/6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c/docs/aquarium-interfaces/README.md
+
+### Read set
+
+Each row declares one native JSON document. `command` includes the fixed
+selectors in `sync --inspect` and `state --all`. The runner supplies `--json`
+and follows the [target rules](architecture.md#exact-worktree-target).
+`local_effects` applies to the default read without network flags. A listed
+network flag makes that invocation `read_with_effect` with effect `network`
+under Gul §6.4.
+
+| `command` | `schema` | `target` | `remote` | `network_flags` | `local_flags` | `local_effects` |
+|---|---|---|:---:|---|---|---|
+| `status` | `sanho.status/v1` | `worktree` | true | `["--refresh"]` | `[]` | `["cache","lock"]` |
+| `log` | `sanho.log/v1` | `worktree` | true | `["--refresh"]` | `["--path","--workspace"]` | `[]` |
+| `preview` | `sanho.preview/v1` | `worktree` | true | `["--refresh"]` | `[]` | `["cache","lock"]` |
+| `sync --inspect` | `sanho.sync-inspect/v1` | `worktree` | true | `[]` | `[]` | `["cache"]` |
+| `version` | `sanho.version/v1` | `none` | true | `[]` | `[]` | `[]` |
+| `state --all` | `sanho.state/v1` | `none` | false | `[]` | `[]` | `["lock"]` |
+| `show` | `sanho.show/v1` | `worktree` | false | `["--refresh"]` | `["--path"]` | `[]` |
+
+`log --path` and `show --path` select paths relative to the docs root.
+`log --workspace` takes a workspace ID that contains an absolute path. These
+selectors are Mac-only. `log --repository`, `--max-count` (`-n`),
+`preview --branch`, and `show <commit>` are non-path selectors. `doctor`,
+`check`, scoped `state`, and verbose `version` remain native CLI forms
+outside the cockpit read set. Gul invokes no network flag or mutation.
+
+The documents are unpaged snapshots. `log` defaults to 20 entries and
+`--max-count` sets the history window. Provenance post-filtering can shorten
+that window. Gul requests at most 50 entries under §6.3 and treats the result
+as a window. When known, `status.siblings` lists every distinct registered
+sibling in the project, excluding the selected checkout's registry identity.
+
+### Contract handshake
+
+`sanho version --contract --json` emits one UTF-8 JSON object on stdout with
+two-space indentation and a single trailing LF.
+
+| Field | Value |
+|---|---|
+| `name` | String `"sanho"`. |
+| `version` | The string emitted by `version --json` for the same binary. |
+| `observation_reads_hardened` | Boolean build metadata. TASK-014 emits `false`. TASK-015 emits `true` with the registry and Git protections. |
+| `read_schemas` | The seven rows above in table order, with the keys shown. The default class is `read`. |
+| `errors` | The 18 rows below in table order. `code` and `action_class` are strings, `exit_code` is an integer, and `retryable` is a boolean. |
+
+Each read entry uses one `schema` and an explicit Rev 1.5.0 `target`. The
+handshake omits `route`, `variants`, `schemas`, and `selector`. The keys in
+`read_schemas[]` and `errors[]` are closed under R1-34, as are any future
+`read_schemas[].variants[]` entries. The build metadata is at the root.
+TASK-014 verifies that the declarations match the commands, flags, and codes
+in the binary.
+
+TASK-014's `false` profile is for producer verification. It declares the
+bounded `cache` and `lock` effects, with home creation, mode enforcement,
+and registry restore still covered by D34. Gul E25-T1 owns adoption of the
+new handshake, `-C`, and the `/v1` schemas and projections. Cutover requires
+an admitted stable version, a valid handshake containing all required
+reads and matching registered schemas, and a JSON boolean `true` in
+`observation_reads_hardened`. If a handshake omits a required read or lacks
+a schema in the registered intersection for that read, Gul marks the tool
+`incompatible` and blocks fallback to the interim mapping. The interim
+profile and a value of `false`, a missing field, or a non-boolean value keep
+polling closed. Registry-opening reads in the interim profile require an
+explicit request. See Gul §6.8 for cadence and backoff and §2.3 for the
+status change marker.
+
+`--contract` requires `--json` and is incompatible with `--verbose` or `-v`
+in either position. An invalid combination exits 1 with `invalid_arguments`
+and uses the standard error envelope when JSON was requested. The two
+existing version JSON selectors keep their compact output, field sets, and
+trailing LF. The declared schema IDs describe the native success documents
+and add no top-level `schema` key. The native error envelope is unchanged.
+
+Gul uses the range `>= v0.2.10` without an upper bound. Strip at most one
+leading `v` and accept exactly three decimal integers, each either zero or
+written without a leading zero. Compare major, minor, and patch numerically.
+`v0.2.9` is below the floor and `v0.10.0` is above it. `dev`,
+`v<version>-dev.<sha>`, prereleases, pseudo-versions, build suffixes, and
+malformed versions are `incompatible`. Sanho omits
+`contract_manifest_digest` under §9 because Gul uses this version range and
+the live `read_schemas`, `errors`, and `observation_reads_hardened` values.
+Later releases keep declared documents additive-compatible. A breaking
+change requires a new schema major in the handshake and prior coordination
+with Gul.
+
+### Static error metadata
+
+| `code` | `exit_code` | `action_class` | `retryable` |
+|---|---:|---|:---:|
+| `not_in_workspace` | 1 | `empty` | false |
+| `v1_workspace` | 1 | `target_incompatible` | false |
+| `registry_lock_timeout` | 1 | `retry` | true |
+| `clone_missing` | 1 | `operator_repair` | false |
+| `config_corrupt` | 1 | `operator_repair` | false |
+| `base_corrupt` | 1 | `operator_repair` | false |
+| `too_large` | 1 | `operator_repair` | false |
+| `canonical_unreachable` | 1 | `unavailable` | false |
+| `inspection_unavailable` | 1 | `unavailable` | false |
+| `invalid_arguments` | 1 | `fix_request` | false |
+| `unknown_target` | 1 | `fix_request` | false |
+| `internal` | 2 | `operator_repair` | false |
+| `sync_in_progress` | 1 | `operator_repair` | false |
+| `sync_required` | 1 | `operator_repair` | false |
+| `docs_dirty` | 1 | `operator_repair` | false |
+| `history_rewritten` | 1 | `operator_repair` | false |
+| `markers_present` | 1 | `operator_repair` | false |
+| `base_not_corroborated` | 1 | `operator_repair` | false |
+
+Only `registry_lock_timeout` allows retrying the identical request after
+backoff. `canonical_unreachable` includes local merge failures. The nominal
+exit for `internal` is 2. The existing fallback for an ordinary Git or I/O
+failure can emit `internal` with exit 1. Gul uses `operator_repair` without
+retry for either exit when the document carries that code. The existing
+panic path exits 2 with stderr diagnostics. For a decoded document, Gul
+uses the presence of the top-level `error` object under §2.3. A `preview`
+that reaches a blocked verdict still succeeds at exit 0.
+
+### Sibling list availability
+
+TASK-015 adds `siblings_status` beside the existing `status.siblings` array.
+When the field is absent on an older build, the array's completeness is
+unknown.
+
+| `siblings_status` | `siblings` |
+|---|---|
+| `{"known":true,"reason":null}` | Rows from the primary or an empty registry view. |
+| `{"known":true,"reason":"registry_backup"}` | Rows from a valid backup read in memory. |
+| `{"known":false,"reason":"registry_lock_timeout"}` | `[]`. Gul applies its polling backoff. |
+| `{"known":false,"reason":"registry_unreadable"}` | `[]`. The registry cannot supply a usable sibling list. |
+
+Registry failures retain exit 0 and the other `status` sections when the
+rest of the command succeeds. The reason describes the list's availability.
+A known list can still contain a row whose base relationship is `unknown`.
+See the [registry read order](architecture.md#registry-observation).
+
+### Sensitivity and object ownership
+
+Under §11 and R1-32, Gul projects only allowlisted fields for each remote
+read and schema, including nested objects and arrays. A missing allowlist
+blocks remote output. Remote errors carry only the recognized `code`, Gul's
+`class`, and `retryable`. For an unknown code Gul uses its fixed fallback
+identifier. Raw documents, native error text and details, and stderr stay on
+the Mac.
+
+| Fields | Remote disposition |
+|---|---|
+| `status.workspace_id`, `status.siblings[].workspace_id`, `log.entries[].source.workspace_id`, `state.home`, `state.workspaces[].workspace_id` and `local_path`, `doctor.workspace` | Mac-only absolute paths or IDs containing paths. |
+| `status.siblings[].actor_email`, `state.workspaces[].actor_email` | Mac-only personal data. |
+| `status.canonical.publication_url`, `state.projects[].docs_repo_url` | Mac-only unredacted URLs. |
+| `status.project`, `status.canonical.publication_branch`, `log.branch`, `preview.branch`, and `log.entries[]` fields `subject`, `application_subjects[]`, `source.repository` and `source.branch` | Eligible as allowlisted, escaped text. |
+| `status.sync_preview.conflicts[]`, `preview.conflicts[]`, and inspection `note.conflicts[]`, `checks[].paths[]`, `comparison.allowed_changes[]`, `comparison.unexpected_changes[]`, `continuation.paths[]` | Allowlist repository-relative paths only. Preserve exact filenames, including newlines, and escape them on display. |
+| Inspection `continuation.recovery_id` and closed status and reason fields | Allowlisted known values describe the diagnosis. They confer no execution authority. |
+| `state`, `show`, `doctor`, and `check` | Entire documents stay on the Mac, including `doctor.checks[].detail` and `show.path`, `entries[].path`, and `document.content`. Render free text inertly. |
+
+Apply the allowlist to structured values as well, including the sibling
+signal, counts, timestamps, and OIDs. Honor the associated availability flags
+and `canonical.fetched_ever` when presenting counts or ages.
+
+| Document | Application repository OIDs | Canonical docs repository OIDs |
+|---|---|---|
+| `status` | — | `base.commit`, `base.tree`, `canonical.head`, `canonical.tree`, `siblings[].base_commit`, `siblings[].base_tree` |
+| `log` | `entries[].source.application_commit` in the recorded source application | `entries[].commit`, `entries[].tree` |
+| `preview` | `tip` | `canonical.head` |
+| `sync --inspect` | `head`, `note.entry_head`, `note.entry_docs_tree`, `note.merged_tree`, `comparison.expected_tree`, `comparison.actual_tree` | `note.previous_base.{commit,tree}`, `note.target.{commit,tree}` |
+| `state --all` | — | `projects[].head`, `workspaces[].base_commit`, `workspaces[].base_tree`, by project. Legacy projections retain their provenance. |
+| `show` | `commit`, `tree`, `entries[].oid`, `document.oid` for an application revision | The same fields for a canonical docs revision |
+
+`show` resolves its revision in the private clone. For example,
+`refs/remotes/origin/main` selects canonical docs and `FETCH_HEAD` can select
+an application commit following a local tip import. Use the resolved
+revision's provenance and leave ownership unknown when it cannot be
+established. A mode `160000` entry names its referenced submodule commit.
+Plain `version` has no OIDs. The native verbose form's `git_sha` is from the
+Sanho source repository. The only cross-tool Git join is
+`log.entries[].source.application_commit` scoped to its source application
+(§7.8). Sanho records no Aquarium context refs and reads no ambient context.
+
 ## Automation rules
 
 1. Parse stdout as one JSON document and read the process exit separately.

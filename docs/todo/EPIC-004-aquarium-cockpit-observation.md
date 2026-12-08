@@ -34,11 +34,11 @@ the two existing version documents stay unchanged.
 ## Authorities and baseline
 
 - Shared interface specification: the Gul repository (`irootkernel/gul`),
-  `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", commit
-  `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`. Its CLI observation profile
-  (I4), error-table rule, and tool-registration rule (I7) are the external
-  contract this Epic implements. Its Appendix A records the decisions this
-  scope follows, D27, D29, and D34 in particular.
+  `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", Rev 1.5.0,
+  commit `6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c`. Its CLI observation
+  profile (I4), error-table rule, and tool-registration rule (I7) are the
+  external contract this Epic implements. Its Appendix A records D27, D29,
+  D34, and D51.
 - Current machine contract: [CLI JSON](../cli-json.md).
 - Current runtime contract: [architecture](../architecture.md), in particular
   its state and persistence table and the Git execution policy.
@@ -107,10 +107,10 @@ Existing implementation anchors:
 
 - [ ] ACO-01: `docs/cli-json.md` declares the observation read set. Each entry
   names its command, its schema name of the form `sanho.<document>/v<major>`,
-  whether it is remote-eligible, and which of its flags cause network access
-  or take a path. The initial set is `status`, `log`, `preview`,
-  `sync --inspect`, and `version` as remote-eligible, and `state`, `doctor`,
-  `show`, and `check` as local-only.
+  its target, whether it is remote-eligible, and which flags cause network
+  access or take a path. The seven entries are `status`, `log`, `preview`,
+  `sync --inspect`, and `version` as remote-eligible, plus `state --all` and
+  `show` as Mac-only. `doctor` and `check` remain outside the read set.
 - [ ] ACO-02: A static error table assigns every stable error code its exit
   code, `action_class`, and `retryable` value, using the class vocabulary of
   the shared specification. `retryable` is true only where the identical
@@ -196,11 +196,13 @@ still have these local effects, which TASK-012 documents and TASK-015 narrows:
   the private clone and write merge-result objects there when the docs differ.
 - `status` runs `git status` in the application repository with optional
   locks enabled.
-- `doctor` always probes the remote, and `check --require-current` always
-  fetches. Neither is an observation read.
+- `doctor` can probe the remote, and `check --require-current` fetches.
+  Both commands are outside the observation profile.
 
 None of these touches docs, application refs, the base, or the sync note.
-`sync --inspect` already has no such effect.
+`sync --inspect` can create a disposable scratch index and write unreferenced
+derived objects in the application repository. It declares
+`local_effects: ["cache"]` for those effects.
 
 Home creation, the mode change, and the restore of a corrupt primary are
 neither `cache` nor `lock` effects. TASK-015 removes them from observation
@@ -334,28 +336,51 @@ the owning Task before the final combined gate.
 | C08 | An observation read with a permissive Sanho home | The mode is unchanged; a writer still tightens it |
 | C09 | `status` while the registry cannot be read or the lock wait elapses | The sibling signal reports unknown; the rest of the document is unaffected |
 | C10 | `status` polled while another process holds or takes `index.lock` | Neither side fails because of the poll; the index is not rewritten by the poll |
-| C11 | Each declared read without `--refresh`, with the remote unreachable | Succeeds from the cache with no network call |
-| C12 | Every error code reachable from the read set | Matches its table entry for exit code and class |
+| C11 | The seven offline invocations below, with the remote unreachable | Each succeeds from local state. The diverged `status` and `preview` exercise local import and clone merge without network or configured helper execution. |
+| C12 | Every error code reachable from the read set | Matches the nominal static exit and class mapping. Also verify the existing `internal` fallback with exit 1 and class `operator_repair` alongside nominal exit 2. |
 | C13 | Existing clients and hooks without the new flag or selector | Unchanged behavior, codes, and output |
 | C14 | An observation read with a corrupt registry primary and a valid backup | Both files are byte-identical afterwards; the read reports what TASK-012 specifies; a writer still restores the primary |
 
+### C11 offline invocations
+
+Run the seven invocations with a seeded cache and an unreachable fixture
+remote and assert zero network attempts for each invocation. Replace
+`<root>` with the absolute root of the fixture worktree. Run the two
+target-less commands from a fixed neutral non-repository working directory.
+
+```text
+sanho -C <root> status --json
+sanho -C <root> log --json --max-count 50
+sanho -C <root> preview --json
+sanho -C <root> sync --inspect --json
+sanho version --json
+sanho state --all --json
+sanho -C <root> show refs/remotes/origin/main --json
+```
+
+In addition to the published fixture, run `status` and `preview` on a
+diverged fixture. Start from a recorded common docs base, commit distinct
+docs changes in the app and on canonical `main`, and cache the canonical
+change before making the remote unreachable. For each read, use Git argv
+and transport evidence to verify that local tip import and clone merge
+actually run. Assert zero network attempts and use inert sentinels to
+verify zero configured helper execution on those paths.
+
 ## Review items for first Tasks
 
-An independent review of this registration left the items below for the owning
-Task to settle. They are recorded here so that they are not lost; none of them
-is decided by this dossier. IDs are the review's own. No item carries an open
-Master question.
+The linked sections record the adopted TASK-012 decisions. The owning
+Tasks below deliver and verify them.
 
 | Review ID | Item | Owning Task |
 |---|---|---|
-| R5-13, R1-23 | D34 opens background polling when TASK-015 ships. Fix how a consumer learns that from the binary, by a version bound or by a handshake declaration, and how the TASK-014 handshake describes the reads that open the registry if it is released before TASK-015 | TASK-012 |
-| R5-14 | `status` runs `git status` on docs outside the inspection execution policy, so a configured clean or process filter, or fsmonitor, can run a local helper during a poll. Disabling optional locks does not prevent it. Declare the exposure, and decide whether observation reads take the inspection policy or refuse a configuration they cannot evaluate | TASK-012 decides; TASK-015 delivers |
-| R5-16 | ACO-01 declares `doctor` and `check`, but `doctor` always probes the remote and `check --require-current` always fetches, while C11 requires every declared read to succeed without a network call. Give the two commands a network-effect declaration or drop them from the declared profile, and name the exact offline argv that C11 asserts | TASK-012; C11 in TASK-016 |
-| R5-17 | Status assembly drops the sibling read error, so `status` never returns `registry_lock_timeout` and a consumer cannot back off on it. C09 also gives a lock timeout and every other read failure the same result. Decide whether the sibling signal carries a bounded reason, and verify contention through the successful `status` document | TASK-012 decides; TASK-015 delivers |
-| R5-15 | `preview` `tip` and `sync --inspect` `head` are application-repository object IDs, as the shared specification's native ref forms now state. Declare the owning repository of every object ID field in the declared read documents, consistent with that mapping | TASK-012 |
-| R5-18, R1-20 | The shared specification now orders release versions numerically for the `>= v0.2.10` floor and treats any other form, including `v<version>-dev.<sha>`, as outside every range. Document Sanho's version-string forms against that order, so that a development build is known to read as incompatible | TASK-012 |
-| R5-26, R1-22 | The declared read documents are complete, unpaged snapshots: `log` is bounded only by the caller's `--max-count`, and `status` lists every sibling. The shared specification records them as unpaged and caps Gul's `log` at 50 entries by argv. Declare them as unpaged in the read set, so that a capped `log` window is not taken for the complete history | TASK-012 |
-| R1-32 | The sensitivity classes do not say which fields may cross Gul's remote boundary. State the remote disposition of each sensitive field in ACO-03, `actor_email` included, consistent with the shared specification's sensitivity section | TASK-012 |
+| R5-13, R1-23 | The [contract handshake](../cli-json.md#contract-handshake) declares the root boolean `observation_reads_hardened`. Gul E25-T1 owns fail-closed cutover and requires `true`. | TASK-012; TASK-014 and TASK-015 deliver the signal |
+| R5-14 | [Read effects and Git execution](../architecture.md#read-effects-and-git-execution) defines filter admission and the conditions under which Sanho refuses an observation merge. | TASK-012 decides; TASK-015 delivers |
+| R5-16 | The [seven declared reads](../cli-json.md#read-set) exclude the native Mac commands `doctor` and `check`. [C11](#c11-offline-invocations) covers the offline argv and diverged fixtures. | TASK-012; C11 in TASK-016 |
+| R5-17 | [Sibling list availability](../cli-json.md#sibling-list-availability) gives lock timeout its own reason in a successful `status` document. | TASK-012 decides; TASK-015 delivers |
+| R5-15 | [Object ownership](../cli-json.md#sensitivity-and-object-ownership) identifies each OID's repository, including `preview.tip` and inspection `head` in the application repository. | TASK-012 |
+| R5-18, R1-20 | The [contract handshake](../cli-json.md#contract-handshake) defines numeric ordering for `>= v0.2.10` and treats development versions as incompatible. | TASK-012 |
+| R5-26, R1-22 | The [read set](../cli-json.md#read-set) defines unpaged snapshots, complete known sibling lists, and the `--max-count` history window. | TASK-012 |
+| R1-32 | [Field sensitivity](../cli-json.md#sensitivity-and-object-ownership) defines remote projection and Mac-only fields, including `actor_email`. | TASK-012 |
 
 ## Verification discipline and closeout
 

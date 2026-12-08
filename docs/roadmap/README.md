@@ -31,7 +31,7 @@ Epic.
 | EPIC-001 | [Sanho skill modernization for GPT-6 Astra](#epic-001-sanho-skill-modernization-for-gpt-6-astra) | Completed |
 | EPIC-002 | [Integrate Sanho with the Aquarium development channel](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Completed |
 | EPIC-003 | [Structured diagnostics and sync inspection](#epic-003-structured-diagnostics-and-sync-inspection) | Completed |
-| EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | Planned |
+| EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | In Progress |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -134,7 +134,7 @@ of this closeout.
 
 ## EPIC-004: Aquarium cockpit observation
 
-- Status: Planned
+- Status: In Progress
 - Objective: Give Gul, the Aquarium cockpit, a declared and poll-safe
   read-only way to observe Sanho without depending on the working directory,
   on human error text, or on undeclared read effects.
@@ -147,9 +147,10 @@ of this closeout.
   registry only on an explicit user request; background polling of those
   reads opens with TASK-015 (decision D34 of the specification below).
 - External mapping: The Gul repository (`irootkernel/gul`),
-  `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1", commit
-  `a53dd0f35e14e687559f7a7f0cc8e32e719ea712`, defines the CLI observation
-  profile, error-table rule, and tool registration this Epic implements.
+  `docs/aquarium-interfaces/README.md`, "Aquarium interface set v1",
+  Rev 1.5.0, commit `6c9ee96a9120ca8d4f7f56a203d8e4811dc0e39c`, defines the
+  CLI observation profile, error-table rule, and tool registration this Epic
+  implements.
   Gul's own roadmap owns the consumer work; its identifiers are not Sanho
   roadmap identifiers.
 - Scope: The declared read set with schema names, a static per-code error
@@ -162,7 +163,7 @@ of this closeout.
 
 | Task | Title | Status | Dependencies |
 |---|---|---|---|
-| TASK-012 | Define the cockpit observation contract | Planned | None |
+| TASK-012 | Define the cockpit observation contract | Completed | None |
 | TASK-013 | Add explicit target selection and converge workspace discovery | Planned | TASK-012 |
 | TASK-014 | Publish the contract handshake | Planned | TASK-013 |
 | TASK-015 | Make observation reads poll-safe | Planned | TASK-014 |
