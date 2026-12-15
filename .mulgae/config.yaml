@@ -6,7 +6,6 @@ providers:
   zcode:
     timeout: "60m"
   grok: {}
-  codex: {}
 roles:
   logic: {enabled: true, primary_provider: "zcode"}
   security: {enabled: true, primary_provider: "zcode"}
