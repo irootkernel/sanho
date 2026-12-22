@@ -22,11 +22,17 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
 	"runtime/debug"
 	"strings"
+	"time"
+
+	"github.com/irootkernel/sanho/internal/infra/canonical"
+	"github.com/irootkernel/sanho/internal/infra/fsx"
+	"github.com/irootkernel/sanho/internal/infra/registry"
 
 	"github.com/spf13/cobra"
 )
@@ -61,6 +67,112 @@ type BuildInfo struct {
 	GitSHA  string
 }
 
+// Env supplies per-invocation process boundaries to RunWithEnv. Zero/nil
+// fields fall back to standard OS and package defaults.
+type Env struct {
+	Stdin       io.Reader
+	WorkDir     string
+	LookupEnv   func(string) (string, bool)
+	Environ     func() []string
+	Executable  func() (string, error)
+	UserHomeDir func() (string, error)
+	Now         func() time.Time
+	LockTimeout time.Duration
+}
+
+type invocationKey struct{}
+
+type cliState struct {
+	env     Env
+	verbose bool
+}
+
+func envFromContext(ctx context.Context) Env {
+	if ctx == nil {
+		return Env{}
+	}
+	state, _ := ctx.Value(invocationKey{}).(*cliState)
+	if state == nil {
+		return Env{}
+	}
+	return state.env
+}
+
+func isVerbose(cmd *cobra.Command) bool {
+	if cmd == nil {
+		return false
+	}
+	if ctx := cmd.Context(); ctx != nil {
+		if state, ok := ctx.Value(invocationKey{}).(*cliState); ok && state != nil {
+			return state.verbose
+		}
+	}
+	if root := cmd.Root(); root != nil {
+		if ctx := root.Context(); ctx != nil {
+			if state, ok := ctx.Value(invocationKey{}).(*cliState); ok && state != nil {
+				return state.verbose
+			}
+		}
+	}
+	return false
+}
+
+func (e Env) lookupEnv(key string) (string, bool) {
+	if e.LookupEnv != nil {
+		return e.LookupEnv(key)
+	}
+	return os.LookupEnv(key)
+}
+
+func (e Env) environ() []string {
+	if e.Environ != nil {
+		return e.Environ()
+	}
+	return nil
+}
+
+func (e Env) userHomeDir() (string, error) {
+	if e.UserHomeDir != nil {
+		return e.UserHomeDir()
+	}
+	return os.UserHomeDir()
+}
+
+func (e Env) now() time.Time {
+	if e.Now != nil {
+		return e.Now()
+	}
+	return time.Now()
+}
+
+func (e Env) workDir() (string, error) {
+	if e.WorkDir != "" {
+		return e.WorkDir, nil
+	}
+	return os.Getwd()
+}
+
+func (e Env) lockOptions() fsx.LockOptions {
+	if e.LockTimeout <= 0 {
+		return fsx.LockOptions{}
+	}
+	return fsx.LockOptions{Timeout: e.LockTimeout}
+}
+
+func (e Env) canonicalOptions() canonical.Options {
+	return canonical.Options{
+		BaseEnv: e.environ(),
+		Now:     e.Now,
+		Lock:    e.lockOptions(),
+	}
+}
+
+func (e Env) registryOptions() registry.Options {
+	return registry.Options{
+		Lock: e.lockOptions(),
+	}
+}
+
 // Execute runs the CLI and terminates the process with the JSON contract exit
 // code.
 func Execute(info BuildInfo) { os.Exit(Run(info, os.Args[1:], os.Stdout, os.Stderr)) }
@@ -72,7 +184,14 @@ func Execute(info BuildInfo) { os.Exit(Run(info, os.Args[1:], os.Stdout, os.Stde
 // A panic anywhere below is classified as exit 2: an internal bug is the
 // one failure class the user cannot act on, so it is reported as such
 // instead of being mistaken for a refusal.
-func Run(info BuildInfo, args []string, stdout, stderr io.Writer) (code int) {
+func Run(info BuildInfo, args []string, stdout, stderr io.Writer) int {
+	return RunWithEnv(info, Env{}, args, stdout, stderr)
+}
+
+// RunWithEnv executes one CLI invocation with explicit per-invocation process
+// boundaries. Zero/nil Env fields fall back to standard OS and package
+// defaults.
+func RunWithEnv(info BuildInfo, env Env, args []string, stdout, stderr io.Writer) (code int) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			writef(stderr, "sanho: internal error: %v\n", recovered)
@@ -81,17 +200,21 @@ func Run(info BuildInfo, args []string, stdout, stderr io.Writer) (code int) {
 		}
 	}()
 
-	root := newRootCmd(info)
+	state := &cliState{env: env}
+	root := newRootCmdWithState(info, state)
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)
+	if env.Stdin != nil {
+		root.SetIn(env.Stdin)
+	}
 	targetHelpErr := bindWorkspaceTarget(root, args)
 
-	// ExecuteC rather than Execute for the command it resolved: an
+	// ExecuteContextC rather than Execute for the command it resolved: an
 	// argument cobra rejects never reaches RunE, so this is the only
 	// place that still knows both which command was meant and what it
 	// was handed.
-	cmd, err := root.ExecuteC()
+	cmd, err := root.ExecuteContextC(context.WithValue(context.Background(), invocationKey{}, state))
 	if err == nil {
 		err = *targetHelpErr
 	}
@@ -141,13 +264,12 @@ func renderError(stderr io.Writer, err error) int {
 	return exitUser
 }
 
-// verbose is the global --verbose flag. Commands use it for additional
-// diagnostics, and version treats it as an alias for its verbose build
-// identity output.
-var verbose bool
-
 func newRootCmd(info BuildInfo) *cobra.Command {
-	verbose = false
+	return newRootCmdWithState(info, &cliState{})
+}
+
+func newRootCmdWithState(info BuildInfo, state *cliState) *cobra.Command {
+	state.verbose = false
 
 	root := &cobra.Command{
 		Use:   "sanho",
@@ -164,7 +286,8 @@ when '--commit' is requested.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "Print additional diagnostic detail")
+	root.SetContext(context.WithValue(context.Background(), invocationKey{}, state))
+	root.PersistentFlags().BoolVarP(&state.verbose, "verbose", "v", false, "Print additional diagnostic detail")
 
 	root.AddCommand(
 		newInitCmd(),
@@ -183,7 +306,7 @@ when '--commit' is requested.`,
 		newWorkspaceCmd(),
 		newHookCmd(),
 		newMigrateCmd(),
-		newVersionCmd(info),
+		newVersionCmd(info, &state.verbose),
 	)
 
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
@@ -245,7 +368,7 @@ func runGroup(cmd *cobra.Command, args []string) error {
 // debugf prints a diagnostic line under --verbose. Diagnostics go to
 // stderr so that --json stdout stays machine-readable.
 func debugf(cmd *cobra.Command, format string, args ...any) {
-	if verbose {
+	if isVerbose(cmd) {
 		writef(cmd.ErrOrStderr(), "sanho: "+format+"\n", args...)
 	}
 }

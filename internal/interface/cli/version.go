@@ -21,8 +21,11 @@ type verboseVersionJSON struct {
 	GitSHA  *string `json:"git_sha"`
 }
 
-func newVersionCmd(info BuildInfo) *cobra.Command {
+func newVersionCmd(info BuildInfo, globalVerbose *bool) *cobra.Command {
 	var asJSON, versionVerbose, contract bool
+	isGlobalVerbose := func() bool {
+		return globalVerbose != nil && *globalVerbose
+	}
 
 	cmd := &cobra.Command{
 		Use:   versionCommand,
@@ -41,7 +44,7 @@ func newVersionCmd(info BuildInfo) *cobra.Command {
 				return writeJSON(cmd.OutOrStdout(), newVersionContract(identity))
 			}
 			if asJSON {
-				if verbose || versionVerbose {
+				if isGlobalVerbose() || versionVerbose {
 					return writeCompactJSON(cmd.OutOrStdout(), verboseVersionJSON{
 						Name:    "sanho",
 						Version: resolved.Version,
@@ -50,7 +53,7 @@ func newVersionCmd(info BuildInfo) *cobra.Command {
 				}
 				return writeCompactJSON(cmd.OutOrStdout(), identity)
 			}
-			if verbose || versionVerbose {
+			if isGlobalVerbose() || versionVerbose {
 				sha := resolved.GitSHA
 				if sha == "" {
 					sha = "unknown"

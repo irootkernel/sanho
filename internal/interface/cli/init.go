@@ -33,7 +33,6 @@ import (
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/canonical"
 	"github.com/irootkernel/sanho/internal/infra/fsx"
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/registry"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 
@@ -100,11 +99,11 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	if opts.project == "" {
 		return fmt.Errorf("--project is required")
 	}
-	run := gitx.New(root)
+	run := newGitRunner(ctx, root)
 	if err := loc.readGitDirs(ctx, run, true); err != nil {
 		return err
 	}
-	file, err := openRegistry()
+	file, err := openRegistry(ctx)
 	if err != nil {
 		return err
 	}
@@ -125,7 +124,7 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	if _, err := os.Stat(filepath.Join(root, wsstate.ConfigFileName)); err == nil && !opts.force {
 		return fmt.Errorf("%s already exists in %s; rerun with --force to reinitialize", wsstate.ConfigFileName, root)
 	}
-	repo := appgit.New(root, opts.docsDir, run)
+	repo := newAppRepo(ctx, root, opts.docsDir, run)
 	hooks, err := detectHookConfig(ctx, repo, opts.manageHooks)
 	if err != nil {
 		return err
@@ -197,12 +196,12 @@ func runInit(cmd *cobra.Command, opts initOptions) error {
 	if err != nil {
 		return rollback(err)
 	}
-	ws, err := bindWorkspace(loc, config)
+	ws, err := bindWorkspace(ctx, loc, config)
 	if err != nil {
 		return rollback(err)
 	}
 
-	store, err := canonical.Ensure(ctx, ws.commonDir, opts.docsRepoURL)
+	store, err := ensureCanonicalStore(ctx, ws.commonDir, opts.docsRepoURL)
 	if err != nil {
 		return rollback(initGitError("create the canonical clone", err))
 	}
@@ -320,7 +319,7 @@ func refuseInitWhileSyncing(gitDir string) error {
 // the same one `sanho sync` uses, so worktree edits, staged edits and
 // untracked docs files all count.
 func refuseForceOnDirtyDocs(ctx context.Context, root, docsDir string) error {
-	repo := appgit.New(root, docsDir, gitx.New(root))
+	repo := newAppRepo(ctx, root, docsDir, nil)
 	clean, err := repo.DocsClean(ctx)
 	if err != nil {
 		// Before the first commit there is nothing for `git status` to
@@ -334,7 +333,7 @@ func refuseForceOnDirtyDocs(ctx context.Context, root, docsDir string) error {
 }
 
 func gitUserEmail(ctx context.Context, root string) (string, error) {
-	res, err := gitx.New(root).RunExit(ctx, "config", "--get", "user.email")
+	res, err := newGitRunner(ctx, root).RunExit(ctx, "config", "--get", "user.email")
 	if err != nil {
 		return "", fmt.Errorf("read git user.email: %w", err)
 	}

@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/irootkernel/sanho/internal/usecase/publish"
@@ -1037,424 +1038,433 @@ const (
 // matches the one a fixture substitutes into.
 const samplePlaceholderClone = "<clone-dir>"
 
-// Catalog is the enumerable form of the guidance contract.
-var Catalog = []CatalogEntry{
-	{
-		ID:           "migrate_required",
-		Source:       "msgMigrateRequired",
-		Scenario:     "v1_layout",
-		Sample:       msgMigrateRequired,
-		Match:        "this workspace uses the v0.1 layout",
-		NextCommands: []string{"sanho migrate"},
-	},
-	{
-		ID:           "not_in_workspace",
-		Source:       "msgNotInWorkspace",
-		Scenario:     "not_a_workspace",
-		Sample:       msgNotInWorkspace,
-		Match:        "not a sanho workspace",
-		NextCommands: []string{"sanho init"},
-	},
-	{
-		ID:       "push_sync_in_progress",
-		Source:   "msgSyncInProgressPush",
-		Scenario: "push_sync_in_progress",
-		Sample:   msgSyncInProgressPush,
-		Match:    "finish the sync first",
-		// The resolution sequence and the undo, both proven: the fixture
-		// resolves the markers, the prerequisite commits them, and
-		// `--continue` is what actually ends the sync.
-		NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:           "clean_needs_confirmation",
-		Source:       "msgCleanNeedsConfirmation",
-		Scenario:     "clean_unconfirmed",
-		Sample:       msgCleanNeedsConfirmation,
-		Match:        "rerun with -y to confirm",
-		NextCommands: []string{"sanho clean --dry-run"},
-	},
-	{
-		ID:            "clean_sync_in_progress",
-		Source:        "msgCleanSyncInProgress",
-		Scenario:      "clean_sync_in_progress",
-		Sample:        msgCleanSyncInProgress,
-		Match:         "a conflicted sync is in progress",
-		NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:           "migrate_blocked",
-		Source:       "msgMigrateBlockedByTransaction",
-		Scenario:     "migrate_blocked",
-		Sample:       msgMigrateBlockedByTransaction,
-		Match:        "pull-commit transaction or pending-fix state",
-		NextCommands: []string{"sanho migrate"},
-	},
-	{
-		ID:           "commit_behind_clean",
-		Source:       "commitBehindClean",
-		Scenario:     "behind_clean",
-		Sample:       commitBehindClean(2),
-		Match:        "'sanho sync' will merge cleanly",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "commit_behind_conflicts",
-		Source:       "commitBehindConflicts",
-		Scenario:     "behind_conflicts",
-		Sample:       commitBehindConflicts(1, []string{"docs/api.md"}),
-		Match:        "'sanho sync' will report conflicts in",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "commit_behind_unknown",
-		Source:       "commitBehindUnknown",
-		Scenario:     "behind_unknown",
-		Sample:       commitBehindUnknown(1),
-		Match:        "run 'sanho sync' to reconcile",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:       "sync_conflict",
-		Source:   "syncConflictMessage",
-		Scenario: "sync_conflict",
-		Sample:   syncConflictMessage("docs", []string{"docs/api.md"}),
-		Match:    "merged docs with upstream",
-		// Two branches out of one state: resolve-commit-complete, or
-		// undo. The first is a sequence, and Prerequisites is what makes
-		// the suite run it as one.
-		NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:            "unresolved_sync",
-		Source:        "unresolvedSyncMessage",
-		Scenario:      "unresolved_sync",
-		Sample:        unresolvedSyncMessage("docs", []string{"docs/api.md"}),
-		Match:         "a sync is in progress",
-		NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:           "staged_markers",
-		Source:       "stagedMarkersMessage",
-		Scenario:     "staged_markers",
-		Sample:       stagedMarkersMessage([]string{"docs/api.md"}),
-		Match:        "staged docs contain conflict markers",
-		NextCommands: []string{"git add docs/ && git commit"},
-	},
-	{
-		ID:           "push_conflict",
-		Source:       "pushConflictMessage",
-		Scenario:     "push_conflict",
-		Sample:       pushConflictMessage(sampleBaseOID, sampleHeadOID, []string{"docs/api.md"}),
-		Match:        "your docs changes conflict with upstream",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:       "sync_not_committed",
-		Source:   "syncNotCommittedMessage",
-		Scenario: "sync_not_committed",
-		Sample:   syncNotCommittedMessage(sampleBaseOID, sampleHeadOID),
-		Match:    "no commit has changed the files it conflicted on",
-		// Two routes out, and the recommended one is a sequence: the
-		// abort is what makes `sanho sync` possible, since sync refuses
-		// while a note exists. `--continue` is the other reading — "my
-		// docs are already what I want" — and it works from this state
-		// without anything preceding it.
-		NextCommands:  []string{"sanho sync --abort", "sanho sync", "sanho sync --continue"},
-		Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
-	},
-	{
-		ID:       "sync_needs_continue",
-		Source:   "syncNeedsContinueMessage",
-		Scenario: "sync_needs_continue",
-		Sample:   syncNeedsContinueMessage(sampleBaseOID, sampleHeadOID, true),
-		// The em dash is load-bearing: syncNotCommittedMessage also says
-		// "is not completed", and the two states must not be able to
-		// satisfy each other's fixture.
-		Match:        "is not completed — ",
-		NextCommands: []string{"sanho sync --continue", "sanho sync --abort"},
-	},
-	{
-		ID:            "sync_continue_blocked",
-		RecoveryID:    "sync_finish_resolution",
-		Source:        "syncContinueBlockedMessage",
-		Scenario:      "sync_continue_blocked",
-		Sample:        syncContinueBlockedMessage("the docs worktree still contains conflict markers: docs/api.md"),
-		Match:         "the sync is not ready to be completed",
-		NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:            "sync_continue_unverified",
-		RecoveryID:    "sync_review_unverified_resolution",
-		Source:        "syncContinueUnverifiedMessage",
-		Scenario:      "sync_continue_unverified",
-		Sample:        syncContinueUnverifiedMessage("docs/guide.md changed even though it did not conflict"),
-		Match:         "the sync cannot be completed safely",
-		NextCommands:  []string{"sanho sync --abort", "sanho sync"},
-		Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
-	},
-	{
-		ID:           "sync_note_corrupt",
-		RecoveryID:   "sync_review_corrupt_note",
-		Source:       "syncNoteCorruptMessage",
-		Scenario:     "sync_note_corrupt",
-		Sample:       syncNoteCorruptMessage("/repo/.git/sanho/sync.json: unexpected end of JSON input"),
-		Match:        "the record of the sync in progress is unreadable",
-		NextCommands: []string{"sanho sync --abort"},
-	},
-	{
-		ID:           "push_sync_required",
-		Source:       "pushSyncRequiredMessage",
-		Scenario:     "push_sync_required",
-		Sample:       pushSyncRequiredMessage("no_base", "", sampleHeadOID),
-		Match:        "docs must be reconciled before publishing",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "push_provenance_uncorroborated",
-		Source:       "pushSyncRequiredMessage",
-		Scenario:     "push_provenance_uncorroborated",
-		Sample:       pushSyncRequiredMessage(publish.ReasonUncorroboratedBase, sampleHeadOID, sampleHeadOID),
-		Match:        "docs provenance does not corroborate canonical head",
-		NextCommands: []string{"git add docs/ && git commit", "git push"},
-		Prerequisites: map[string][]string{
-			"git push": {"git add docs/ && git commit"},
+var loadCatalog = sync.OnceValue(buildCatalog)
+
+// Catalog returns the enumerable form of the guidance contract.
+func Catalog() []CatalogEntry {
+	return loadCatalog()
+}
+
+func buildCatalog() []CatalogEntry {
+	return []CatalogEntry{
+		{
+			ID:           "migrate_required",
+			Source:       "msgMigrateRequired",
+			Scenario:     "v1_layout",
+			Sample:       msgMigrateRequired,
+			Match:        "this workspace uses the v0.1 layout",
+			NextCommands: []string{"sanho migrate"},
 		},
-	},
-	{
-		ID:           "push_markers",
-		Source:       "pushMarkersMessage",
-		Scenario:     "push_markers",
-		Sample:       pushMarkersMessage([]string{"docs/api.md"}),
-		Match:        "pushed docs still contain conflict markers",
-		NextCommands: []string{"git push"},
-	},
-	{
-		ID:           "push_unreachable",
-		Source:       "pushUnreachableMessage",
-		Scenario:     "canonical_unreachable",
-		Sample:       pushUnreachableMessage("git@host:docs.git", "connection refused"),
-		Match:        "canonical repository unreachable",
-		NextCommands: []string{"git push"},
-	},
-	{
-		ID:       "push_rewritten",
-		Source:   "pushRewrittenMessage",
-		Scenario: "history_rewritten",
-		// The anchor-naming rendering of the same function is a
-		// defensive branch: pre-push only raises ErrHistoryRewritten
-		// when the docs-base-tree search found nothing, so the message a
-		// user actually meets is this one. The anchor rendering stays
-		// pinned by messages_test.go rather than by a fixture that
-		// cannot exist.
-		Sample: pushRewrittenMessage(sampleBaseOID, ""),
-		Match:  "canonical history was rewritten",
-		NextCommands: []string{
-			"sanho log",
-			"sanho show <commit>",
-			"sanho sync --rebase-onto <commit>",
+		{
+			ID:           "not_in_workspace",
+			Source:       "msgNotInWorkspace",
+			Scenario:     "not_a_workspace",
+			Sample:       msgNotInWorkspace,
+			Match:        "not a sanho workspace",
+			NextCommands: []string{"sanho init"},
 		},
-	},
-	{
-		ID:           "stamp_warning",
-		Source:       "commitMsgStampWarning",
-		Scenario:     "stamp_warning",
-		Sample:       commitMsgStampWarning("no docs base is recorded"),
-		Match:        "docs provenance not stamped",
-		NextCommands: []string{"sanho doctor --fix"},
-	},
-	{
-		ID:           "doctor_fix_hint",
-		Source:       "doctorFixHint",
-		Scenario:     "doctor_fix_hint",
-		Sample:       doctorFixHint,
-		Match:        "re-derive the base from commit history",
-		NextCommands: []string{"sanho doctor --fix"},
-	},
-	{
-		ID:           "stale_canonical",
-		Source:       "staleCanonicalLine",
-		Scenario:     "stale_data",
-		Sample:       staleCanonicalLine(50 * time.Hour),
-		Match:        "old — run 'sanho status --refresh'",
-		NextCommands: []string{"sanho status --refresh"},
-	},
-	{
-		ID:           "never_fetched",
-		Source:       "neverFetchedLine",
-		Scenario:     "never_fetched",
-		Sample:       neverFetchedLine,
-		Match:        "canonical has never been fetched",
-		NextCommands: []string{"sanho status --refresh"},
-	},
-	{
-		ID:           "push_empty_docs",
-		Source:       "pushEmptyDocsMessage",
-		Scenario:     "push_empty_docs",
-		Sample:       pushEmptyDocsMessage("legacy", sampleHeadOID, 3),
-		Match:        "publishing it would delete",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "clone_missing",
-		Source:       "cloneMissingMessage",
-		Scenario:     "clone_missing",
-		Sample:       cloneMissingMessage(samplePlaceholderClone),
-		Match:        "the canonical clone is missing",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "doctor_hooks",
-		Source:       "doctorHooksMessage",
-		Scenario:     "doctor_hooks",
-		Sample:       doctorHooksMessage("pre-commit: missing"),
-		Match:        "to reinstall them",
-		NextCommands: []string{"sanho doctor --fix"},
-	},
-	{
-		ID:           "doctor_base_unreachable",
-		Source:       "doctorBaseUnreachableMessage",
-		Scenario:     "doctor_base_unreachable",
-		Sample:       doctorBaseUnreachableMessage(sampleBaseOID, sampleHeadOID),
-		Match:        "is not in the history canonical head",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "doctor_publication_pending",
-		Source:       "doctorPublicationPendingMessage",
-		Scenario:     "doctor_publication_pending",
-		Sample:       doctorPublicationPendingMessage(),
-		Match:        "committed docs differ from the publication base after hook repair",
-		NextCommands: []string{"git push"},
-	},
-	{
-		ID:            "sync_note_pending",
-		Source:        "syncNotePendingMessage",
-		Scenario:      "sync_note_pending",
-		Sample:        syncNotePendingMessage("a sync from " + sampleBaseOID[:12] + " is unresolved"),
-		Match:         "complete it with 'sanho sync --continue'",
-		NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:           "base_needs_sync",
-		Source:       "baseNeedsSyncMessage",
-		Scenario:     "base_needs_sync",
-		Sample:       baseNeedsSyncMessage("no docs base is recorded"),
-		Match:        "to establish one from canonical",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "base_cleared",
-		Source:       "baseClearedMessage",
-		Scenario:     "base_cleared",
-		Sample:       baseClearedMessage(),
-		Match:        "the docs base was cleared",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:         "sync_continue_foreign_history",
-		RecoveryID: "sync_return_to_entry_history",
-		Source:     "syncContinueForeignHistoryMessage",
-		Scenario:   "sync_continue_foreign_history",
-		Sample: syncContinueForeignHistoryMessage(
-			"it began at " + sampleBaseOID[:12] + ", and HEAD is " + sampleHeadOID[:12]),
-		Match: "this sync cannot be completed here",
-		// One route out, and it is the whole of it: the abort needs
-		// nothing from the branch it is standing on. `sanho sync` after
-		// it is the way back to the reconciliation, so the sequence is
-		// declared rather than left implied.
-		NextCommands:  []string{"sanho sync --abort", "sanho sync"},
-		Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
-	},
-	{
-		ID:           "base_unknown_to_canonical",
-		Source:       "baseUnknownToCanonicalMessage",
-		Scenario:     "base_unknown_to_canonical",
-		Sample:       baseUnknownToCanonicalMessage(sampleBaseOID),
-		Match:        "is not in the canonical repository",
-		NextCommands: []string{"sanho status"},
-	},
-	{
-		ID:           "status_behind",
-		Source:       "statusBehindLine",
-		Scenario:     "status_behind",
-		Sample:       statusBehindLine(2, true, true, nil),
-		Match:        "'sanho sync'",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:            "sync_in_progress_command",
-		RecoveryID:    "sync_inspect_active",
-		Source:        "syncInProgressMessage",
-		Scenario:      "sync_in_progress_command",
-		Sample:        syncInProgressMessage("syncing " + sampleBaseOID[:12] + " to " + sampleHeadOID[:12]),
-		Match:         "a conflicted sync is in progress",
-		NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
-		Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
-	},
-	{
-		ID:           "pull_needs_sync",
-		Source:       "pullNeedsSyncMessage",
-		Scenario:     "pull_needs_sync",
-		Sample:       pullNeedsSyncMessage("docs have uncommitted changes"),
-		Match:        "can only fast-forward",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:       "sync_unknown_base",
-		Source:   "syncUnknownBaseMessage",
-		Scenario: "sync_unknown_base",
-		Sample:   syncUnknownBaseMessage("neither " + sampleBaseOID[:12] + " nor its docs tree is in canonical history"),
-		Match:    "the recorded docs base is not in canonical history",
-		// The placeholder is the same one the rewrite-recovery entry
-		// carries: the fixture substitutes a real canonical commit.
-		NextCommands: []string{"sanho sync --rebase-onto <commit>"},
-	},
-	{
-		ID:           "sync_unreachable",
-		Source:       "syncUnreachableMessage",
-		Scenario:     "sync_unreachable",
-		Sample:       syncUnreachableMessage("git@host:docs.git", "connection refused"),
-		Match:        "canonical repository unreachable",
-		NextCommands: []string{"sanho sync"},
-	},
-	{
-		ID:           "rebase_onto_healthy",
-		Source:       "rebaseOntoHealthyMessage",
-		Scenario:     "rebase_onto_healthy",
-		Sample:       rebaseOntoHealthyMessage(sampleHeadOID, sampleBaseOID),
-		Match:        "--rebase-onto is for recovering from rewritten history",
-		NextCommands: []string{"sanho status"},
-	},
-	{
-		ID:           "init_next_steps",
-		Source:       "initNextStepsMessage",
-		Scenario:     "init_next_steps",
-		Sample:       initNextStepsMessage(true),
-		Match:        "git add .gitignore && git commit",
-		NextCommands: []string{"git add .gitignore && git commit"},
-	},
-	{
-		ID:           "project_has_workspaces",
-		Source:       "projectHasWorkspacesMessage",
-		Scenario:     "project_has_workspaces",
-		Sample:       projectHasWorkspacesMessage("product", 1, "/home/u/product"),
-		Match:        "run 'sanho clean' in them",
-		NextCommands: []string{"sanho clean"},
-	},
+		{
+			ID:       "push_sync_in_progress",
+			Source:   "msgSyncInProgressPush",
+			Scenario: "push_sync_in_progress",
+			Sample:   msgSyncInProgressPush,
+			Match:    "finish the sync first",
+			// The resolution sequence and the undo, both proven: the fixture
+			// resolves the markers, the prerequisite commits them, and
+			// `--continue` is what actually ends the sync.
+			NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:           "clean_needs_confirmation",
+			Source:       "msgCleanNeedsConfirmation",
+			Scenario:     "clean_unconfirmed",
+			Sample:       msgCleanNeedsConfirmation,
+			Match:        "rerun with -y to confirm",
+			NextCommands: []string{"sanho clean --dry-run"},
+		},
+		{
+			ID:            "clean_sync_in_progress",
+			Source:        "msgCleanSyncInProgress",
+			Scenario:      "clean_sync_in_progress",
+			Sample:        msgCleanSyncInProgress,
+			Match:         "a conflicted sync is in progress",
+			NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:           "migrate_blocked",
+			Source:       "msgMigrateBlockedByTransaction",
+			Scenario:     "migrate_blocked",
+			Sample:       msgMigrateBlockedByTransaction,
+			Match:        "pull-commit transaction or pending-fix state",
+			NextCommands: []string{"sanho migrate"},
+		},
+		{
+			ID:           "commit_behind_clean",
+			Source:       "commitBehindClean",
+			Scenario:     "behind_clean",
+			Sample:       commitBehindClean(2),
+			Match:        "'sanho sync' will merge cleanly",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "commit_behind_conflicts",
+			Source:       "commitBehindConflicts",
+			Scenario:     "behind_conflicts",
+			Sample:       commitBehindConflicts(1, []string{"docs/api.md"}),
+			Match:        "'sanho sync' will report conflicts in",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "commit_behind_unknown",
+			Source:       "commitBehindUnknown",
+			Scenario:     "behind_unknown",
+			Sample:       commitBehindUnknown(1),
+			Match:        "run 'sanho sync' to reconcile",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:       "sync_conflict",
+			Source:   "syncConflictMessage",
+			Scenario: "sync_conflict",
+			Sample:   syncConflictMessage("docs", []string{"docs/api.md"}),
+			Match:    "merged docs with upstream",
+			// Two branches out of one state: resolve-commit-complete, or
+			// undo. The first is a sequence, and Prerequisites is what makes
+			// the suite run it as one.
+			NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:            "unresolved_sync",
+			Source:        "unresolvedSyncMessage",
+			Scenario:      "unresolved_sync",
+			Sample:        unresolvedSyncMessage("docs", []string{"docs/api.md"}),
+			Match:         "a sync is in progress",
+			NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:           "staged_markers",
+			Source:       "stagedMarkersMessage",
+			Scenario:     "staged_markers",
+			Sample:       stagedMarkersMessage([]string{"docs/api.md"}),
+			Match:        "staged docs contain conflict markers",
+			NextCommands: []string{"git add docs/ && git commit"},
+		},
+		{
+			ID:           "push_conflict",
+			Source:       "pushConflictMessage",
+			Scenario:     "push_conflict",
+			Sample:       pushConflictMessage(sampleBaseOID, sampleHeadOID, []string{"docs/api.md"}),
+			Match:        "your docs changes conflict with upstream",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:       "sync_not_committed",
+			Source:   "syncNotCommittedMessage",
+			Scenario: "sync_not_committed",
+			Sample:   syncNotCommittedMessage(sampleBaseOID, sampleHeadOID),
+			Match:    "no commit has changed the files it conflicted on",
+			// Two routes out, and the recommended one is a sequence: the
+			// abort is what makes `sanho sync` possible, since sync refuses
+			// while a note exists. `--continue` is the other reading — "my
+			// docs are already what I want" — and it works from this state
+			// without anything preceding it.
+			NextCommands:  []string{"sanho sync --abort", "sanho sync", "sanho sync --continue"},
+			Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
+		},
+		{
+			ID:       "sync_needs_continue",
+			Source:   "syncNeedsContinueMessage",
+			Scenario: "sync_needs_continue",
+			Sample:   syncNeedsContinueMessage(sampleBaseOID, sampleHeadOID, true),
+			// The em dash is load-bearing: syncNotCommittedMessage also says
+			// "is not completed", and the two states must not be able to
+			// satisfy each other's fixture.
+			Match:        "is not completed — ",
+			NextCommands: []string{"sanho sync --continue", "sanho sync --abort"},
+		},
+		{
+			ID:            "sync_continue_blocked",
+			RecoveryID:    "sync_finish_resolution",
+			Source:        "syncContinueBlockedMessage",
+			Scenario:      "sync_continue_blocked",
+			Sample:        syncContinueBlockedMessage("the docs worktree still contains conflict markers: docs/api.md"),
+			Match:         "the sync is not ready to be completed",
+			NextCommands:  []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:            "sync_continue_unverified",
+			RecoveryID:    "sync_review_unverified_resolution",
+			Source:        "syncContinueUnverifiedMessage",
+			Scenario:      "sync_continue_unverified",
+			Sample:        syncContinueUnverifiedMessage("docs/guide.md changed even though it did not conflict"),
+			Match:         "the sync cannot be completed safely",
+			NextCommands:  []string{"sanho sync --abort", "sanho sync"},
+			Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
+		},
+		{
+			ID:           "sync_note_corrupt",
+			RecoveryID:   "sync_review_corrupt_note",
+			Source:       "syncNoteCorruptMessage",
+			Scenario:     "sync_note_corrupt",
+			Sample:       syncNoteCorruptMessage("/repo/.git/sanho/sync.json: unexpected end of JSON input"),
+			Match:        "the record of the sync in progress is unreadable",
+			NextCommands: []string{"sanho sync --abort"},
+		},
+		{
+			ID:           "push_sync_required",
+			Source:       "pushSyncRequiredMessage",
+			Scenario:     "push_sync_required",
+			Sample:       pushSyncRequiredMessage("no_base", "", sampleHeadOID),
+			Match:        "docs must be reconciled before publishing",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "push_provenance_uncorroborated",
+			Source:       "pushSyncRequiredMessage",
+			Scenario:     "push_provenance_uncorroborated",
+			Sample:       pushSyncRequiredMessage(publish.ReasonUncorroboratedBase, sampleHeadOID, sampleHeadOID),
+			Match:        "docs provenance does not corroborate canonical head",
+			NextCommands: []string{"git add docs/ && git commit", "git push"},
+			Prerequisites: map[string][]string{
+				"git push": {"git add docs/ && git commit"},
+			},
+		},
+		{
+			ID:           "push_markers",
+			Source:       "pushMarkersMessage",
+			Scenario:     "push_markers",
+			Sample:       pushMarkersMessage([]string{"docs/api.md"}),
+			Match:        "pushed docs still contain conflict markers",
+			NextCommands: []string{"git push"},
+		},
+		{
+			ID:           "push_unreachable",
+			Source:       "pushUnreachableMessage",
+			Scenario:     "canonical_unreachable",
+			Sample:       pushUnreachableMessage("git@host:docs.git", "connection refused"),
+			Match:        "canonical repository unreachable",
+			NextCommands: []string{"git push"},
+		},
+		{
+			ID:       "push_rewritten",
+			Source:   "pushRewrittenMessage",
+			Scenario: "history_rewritten",
+			// The anchor-naming rendering of the same function is a
+			// defensive branch: pre-push only raises ErrHistoryRewritten
+			// when the docs-base-tree search found nothing, so the message a
+			// user actually meets is this one. The anchor rendering stays
+			// pinned by messages_test.go rather than by a fixture that
+			// cannot exist.
+			Sample: pushRewrittenMessage(sampleBaseOID, ""),
+			Match:  "canonical history was rewritten",
+			NextCommands: []string{
+				"sanho log",
+				"sanho show <commit>",
+				"sanho sync --rebase-onto <commit>",
+			},
+		},
+		{
+			ID:           "stamp_warning",
+			Source:       "commitMsgStampWarning",
+			Scenario:     "stamp_warning",
+			Sample:       commitMsgStampWarning("no docs base is recorded"),
+			Match:        "docs provenance not stamped",
+			NextCommands: []string{"sanho doctor --fix"},
+		},
+		{
+			ID:           "doctor_fix_hint",
+			Source:       "doctorFixHint",
+			Scenario:     "doctor_fix_hint",
+			Sample:       doctorFixHint,
+			Match:        "re-derive the base from commit history",
+			NextCommands: []string{"sanho doctor --fix"},
+		},
+		{
+			ID:           "stale_canonical",
+			Source:       "staleCanonicalLine",
+			Scenario:     "stale_data",
+			Sample:       staleCanonicalLine(50 * time.Hour),
+			Match:        "old — run 'sanho status --refresh'",
+			NextCommands: []string{"sanho status --refresh"},
+		},
+		{
+			ID:           "never_fetched",
+			Source:       "neverFetchedLine",
+			Scenario:     "never_fetched",
+			Sample:       neverFetchedLine,
+			Match:        "canonical has never been fetched",
+			NextCommands: []string{"sanho status --refresh"},
+		},
+		{
+			ID:           "push_empty_docs",
+			Source:       "pushEmptyDocsMessage",
+			Scenario:     "push_empty_docs",
+			Sample:       pushEmptyDocsMessage("legacy", sampleHeadOID, 3),
+			Match:        "publishing it would delete",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "clone_missing",
+			Source:       "cloneMissingMessage",
+			Scenario:     "clone_missing",
+			Sample:       cloneMissingMessage(samplePlaceholderClone),
+			Match:        "the canonical clone is missing",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "doctor_hooks",
+			Source:       "doctorHooksMessage",
+			Scenario:     "doctor_hooks",
+			Sample:       doctorHooksMessage("pre-commit: missing"),
+			Match:        "to reinstall them",
+			NextCommands: []string{"sanho doctor --fix"},
+		},
+		{
+			ID:           "doctor_base_unreachable",
+			Source:       "doctorBaseUnreachableMessage",
+			Scenario:     "doctor_base_unreachable",
+			Sample:       doctorBaseUnreachableMessage(sampleBaseOID, sampleHeadOID),
+			Match:        "is not in the history canonical head",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "doctor_publication_pending",
+			Source:       "doctorPublicationPendingMessage",
+			Scenario:     "doctor_publication_pending",
+			Sample:       doctorPublicationPendingMessage(),
+			Match:        "committed docs differ from the publication base after hook repair",
+			NextCommands: []string{"git push"},
+		},
+		{
+			ID:            "sync_note_pending",
+			Source:        "syncNotePendingMessage",
+			Scenario:      "sync_note_pending",
+			Sample:        syncNotePendingMessage("a sync from " + sampleBaseOID[:12] + " is unresolved"),
+			Match:         "complete it with 'sanho sync --continue'",
+			NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:           "base_needs_sync",
+			Source:       "baseNeedsSyncMessage",
+			Scenario:     "base_needs_sync",
+			Sample:       baseNeedsSyncMessage("no docs base is recorded"),
+			Match:        "to establish one from canonical",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "base_cleared",
+			Source:       "baseClearedMessage",
+			Scenario:     "base_cleared",
+			Sample:       baseClearedMessage(),
+			Match:        "the docs base was cleared",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:         "sync_continue_foreign_history",
+			RecoveryID: "sync_return_to_entry_history",
+			Source:     "syncContinueForeignHistoryMessage",
+			Scenario:   "sync_continue_foreign_history",
+			Sample: syncContinueForeignHistoryMessage(
+				"it began at " + sampleBaseOID[:12] + ", and HEAD is " + sampleHeadOID[:12]),
+			Match: "this sync cannot be completed here",
+			// One route out, and it is the whole of it: the abort needs
+			// nothing from the branch it is standing on. `sanho sync` after
+			// it is the way back to the reconciliation, so the sequence is
+			// declared rather than left implied.
+			NextCommands:  []string{"sanho sync --abort", "sanho sync"},
+			Prerequisites: map[string][]string{"sanho sync": {"sanho sync --abort"}},
+		},
+		{
+			ID:           "base_unknown_to_canonical",
+			Source:       "baseUnknownToCanonicalMessage",
+			Scenario:     "base_unknown_to_canonical",
+			Sample:       baseUnknownToCanonicalMessage(sampleBaseOID),
+			Match:        "is not in the canonical repository",
+			NextCommands: []string{"sanho status"},
+		},
+		{
+			ID:           "status_behind",
+			Source:       "statusBehindLine",
+			Scenario:     "status_behind",
+			Sample:       statusBehindLine(2, true, true, nil),
+			Match:        "'sanho sync'",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:            "sync_in_progress_command",
+			RecoveryID:    "sync_inspect_active",
+			Source:        "syncInProgressMessage",
+			Scenario:      "sync_in_progress_command",
+			Sample:        syncInProgressMessage("syncing " + sampleBaseOID[:12] + " to " + sampleHeadOID[:12]),
+			Match:         "a conflicted sync is in progress",
+			NextCommands:  []string{"sanho sync --continue", "sanho sync --abort"},
+			Prerequisites: map[string][]string{"sanho sync --continue": {"git add docs/ && git commit"}},
+		},
+		{
+			ID:           "pull_needs_sync",
+			Source:       "pullNeedsSyncMessage",
+			Scenario:     "pull_needs_sync",
+			Sample:       pullNeedsSyncMessage("docs have uncommitted changes"),
+			Match:        "can only fast-forward",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:       "sync_unknown_base",
+			Source:   "syncUnknownBaseMessage",
+			Scenario: "sync_unknown_base",
+			Sample:   syncUnknownBaseMessage("neither " + sampleBaseOID[:12] + " nor its docs tree is in canonical history"),
+			Match:    "the recorded docs base is not in canonical history",
+			// The placeholder is the same one the rewrite-recovery entry
+			// carries: the fixture substitutes a real canonical commit.
+			NextCommands: []string{"sanho sync --rebase-onto <commit>"},
+		},
+		{
+			ID:           "sync_unreachable",
+			Source:       "syncUnreachableMessage",
+			Scenario:     "sync_unreachable",
+			Sample:       syncUnreachableMessage("git@host:docs.git", "connection refused"),
+			Match:        "canonical repository unreachable",
+			NextCommands: []string{"sanho sync"},
+		},
+		{
+			ID:           "rebase_onto_healthy",
+			Source:       "rebaseOntoHealthyMessage",
+			Scenario:     "rebase_onto_healthy",
+			Sample:       rebaseOntoHealthyMessage(sampleHeadOID, sampleBaseOID),
+			Match:        "--rebase-onto is for recovering from rewritten history",
+			NextCommands: []string{"sanho status"},
+		},
+		{
+			ID:           "init_next_steps",
+			Source:       "initNextStepsMessage",
+			Scenario:     "init_next_steps",
+			Sample:       initNextStepsMessage(true),
+			Match:        "git add .gitignore && git commit",
+			NextCommands: []string{"git add .gitignore && git commit"},
+		},
+		{
+			ID:           "project_has_workspaces",
+			Source:       "projectHasWorkspacesMessage",
+			Scenario:     "project_has_workspaces",
+			Sample:       projectHasWorkspacesMessage("product", 1, "/home/u/product"),
+			Match:        "run 'sanho clean' in them",
+			NextCommands: []string{"sanho clean"},
+		},
+	}
 }
 
 // ClosureScenarios is the manifest the e2e closure suite matches its
 // fixture table against, sorted so the two sides compare as sequences.
 func ClosureScenarios() []string {
-	scenarios := make([]string, 0, len(Catalog))
-	for _, entry := range Catalog {
+	catalog := Catalog()
+	scenarios := make([]string, 0, len(catalog))
+	for _, entry := range catalog {
 		scenarios = append(scenarios, entry.Scenario)
 	}
 	sort.Strings(scenarios)

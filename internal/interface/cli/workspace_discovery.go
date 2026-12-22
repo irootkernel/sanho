@@ -45,13 +45,13 @@ func discoverLocalWorktree(ctx context.Context) (workspaceLocation, error) {
 	if err != nil {
 		return workspaceLocation{}, err
 	}
-	return discoverWorkspace(ctx, target, gitx.New(target.root), localWorktree)
+	return discoverWorkspace(ctx, target, newGitRunner(ctx, target.root), localWorktree)
 }
 
 func resolveWorkspaceTarget(ctx context.Context) (workspaceTarget, error) {
 	path, explicit := explicitWorkspacePath(ctx)
 	if !filepath.IsAbs(path) {
-		cwd, err := os.Getwd()
+		cwd, err := envFromContext(ctx).workDir()
 		if err != nil {
 			return workspaceTarget{}, fmt.Errorf("resolve the current directory: %w", err)
 		}

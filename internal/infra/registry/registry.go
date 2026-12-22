@@ -104,9 +104,15 @@ type Workspace struct {
 	LastUpdatedAt time.Time `json:"last_updated_at"`
 }
 
+// Options configures registry lock behavior. Zero values preserve package defaults.
+type Options struct {
+	Lock fsx.LockOptions
+}
+
 // File is a handle on the registry rooted at homeDir.
 type File struct {
 	homeDir string
+	lock    fsx.LockOptions
 }
 
 // HomeDir returns the sanho home this registry lives under (used by
@@ -120,6 +126,12 @@ func (f *File) lockPath() string   { return filepath.Join(f.homeDir, LockFileNam
 // Open resolves the registry under homeDir (creating the directory with
 // 0700 when absent).
 func Open(homeDir string) (*File, error) {
+	return OpenWithOptions(homeDir, Options{})
+}
+
+// OpenWithOptions resolves the registry under homeDir (creating the directory
+// with 0700 when absent) using opts for subsequent lock acquisitions.
+func OpenWithOptions(homeDir string, opts Options) (*File, error) {
 	if err := os.MkdirAll(homeDir, 0700); err != nil {
 		return nil, fmt.Errorf("create sanho home %s: %w", homeDir, err)
 	}
@@ -129,7 +141,7 @@ func Open(homeDir string) (*File, error) {
 	if err := os.Chmod(homeDir, 0700); err != nil {
 		return nil, fmt.Errorf("secure sanho home %s: %w", homeDir, err)
 	}
-	return &File{homeDir: homeDir}, nil
+	return &File{homeDir: homeDir, lock: opts.Lock}, nil
 }
 
 func emptyState() State {
@@ -162,7 +174,7 @@ func ensureMaps(s *State) {
 // per the skeleton's explicit allowance.
 func (f *File) Read(ctx context.Context) (State, error) {
 	var result State
-	err := fsx.WithFlock(ctx, f.lockPath(), func() error {
+	err := fsx.WithFlockOptions(ctx, f.lockPath(), f.lock, func() error {
 		st, loadErr := f.loadLocked()
 		if loadErr != nil {
 			return loadErr
@@ -180,7 +192,7 @@ func (f *File) Read(ctx context.Context) (State, error) {
 // atomically (state + .bak). fn returning an error aborts without
 // writing.
 func (f *File) Update(ctx context.Context, fn func(*State) error) error {
-	return fsx.WithFlock(ctx, f.lockPath(), func() error {
+	return fsx.WithFlockOptions(ctx, f.lockPath(), f.lock, func() error {
 		st, loadErr := f.loadLocked()
 		if loadErr != nil {
 			return loadErr
@@ -298,7 +310,7 @@ func (f *File) ReadLegacy() (LegacyState, bool, error) {
 // A file that is already v2 is left exactly as it is, so a second
 // migrate cannot undo the first.
 func (f *File) ConvertLegacy(ctx context.Context) (converted bool, err error) {
-	err = fsx.WithFlock(ctx, f.lockPath(), func() error {
+	err = fsx.WithFlockOptions(ctx, f.lockPath(), f.lock, func() error {
 		legacy, ok, readErr := f.ReadLegacy()
 		if readErr != nil || !ok {
 			return readErr

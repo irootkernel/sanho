@@ -602,7 +602,7 @@ func runPrePush(cmd *cobra.Command, _ []string) error {
 		State:             state,
 		ActorEmail:        ws.config.ActorEmail,
 		WorkspaceID:       ws.config.WorkspaceID,
-		AllowEmptyPublish: allowEmptyPublish(),
+		AllowEmptyPublish: allowEmptyPublish(ctx),
 	}
 
 	outcome, err := use.Run(ctx, updates)
@@ -711,7 +711,10 @@ func prePushSyncGate(ctx context.Context, cmd *cobra.Command, ws *workspace, sta
 // is refused unless the user says, for that one push, that they mean it.
 const envAllowDocsDeletion = "SANHO_ALLOW_DOCS_DELETION"
 
-func allowEmptyPublish() bool { return os.Getenv(envAllowDocsDeletion) == "1" }
+func allowEmptyPublish(ctx context.Context) bool {
+	value, _ := envFromContext(ctx).lookupEnv(envAllowDocsDeletion)
+	return value == "1"
+}
 
 // readRefUpdates parses the pre-push hook's stdin, one
 // "<local ref> <local oid> <remote ref> <remote oid>" line per update.
@@ -971,7 +974,7 @@ func recordWorkspaceState(ctx context.Context, ws *workspace) {
 	if err != nil || !hasBase {
 		return
 	}
-	file, err := openRegistry()
+	file, err := openRegistry(ctx)
 	if err != nil {
 		return
 	}

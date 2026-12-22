@@ -106,7 +106,7 @@ func (l *Link) MergeDocsTrees(ctx context.Context, baseTree, oursTree, theirsTre
 			return "", nil, false, err
 		}
 	}
-	result, err := mergeTree(ctx, l.store.readRunner(), l.store.dir, l.store.observationGit != nil, baseTree, oursTree, theirsTree)
+	result, err := mergeTree(ctx, l.store.readRunner(), l.store.dir, l.store.observationGit != nil, l.store.opts.Lock, baseTree, oursTree, theirsTree)
 	if err != nil {
 		return "", nil, false, err
 	}

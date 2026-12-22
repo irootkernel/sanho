@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 
-	"github.com/irootkernel/sanho/internal/infra/appgit"
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/usecase/docsync"
 )
 
@@ -20,7 +18,7 @@ func openInspectionWorkspace(ctx context.Context) (*inspectionWorkspace, error) 
 	if err != nil {
 		return nil, err
 	}
-	run, err := gitx.NewInspection(ctx, target.root)
+	run, err := newInspectionRunner(ctx, target.root)
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +36,7 @@ func openInspectionWorkspace(ctx context.Context) (*inspectionWorkspace, error) 
 	if err := loc.readGitDirs(ctx, run, false); err != nil {
 		return nil, err
 	}
-	repo, err := appgit.NewInspection(ctx, loc.root, cfg.DocsDir)
+	repo, err := newInspectionAppRepo(ctx, loc.root, cfg.DocsDir)
 	if err != nil {
 		return nil, err
 	}

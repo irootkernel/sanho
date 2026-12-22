@@ -176,7 +176,7 @@ func queryStatus(ctx context.Context, ws *workspace, store *canonical.Store, ref
 type registryPort struct{ ws *workspace }
 
 func (r registryPort) Siblings(ctx context.Context) ([]admin.SiblingEntry, admin.SiblingAvailability) {
-	state, source, err := registry.Observe(ctx, r.ws.homeDir)
+	state, source, err := registry.ObserveWithOptions(ctx, r.ws.homeDir, r.ws.env.registryOptions())
 	if errors.Is(err, fsx.ErrLockTimeout) {
 		return nil, admin.SiblingsLockTimeout
 	}

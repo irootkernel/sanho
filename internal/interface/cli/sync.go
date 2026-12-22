@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/usecase/docsync"
 
 	"github.com/spf13/cobra"
@@ -228,7 +227,7 @@ func runSyncContinue(cmd *cobra.Command, ws *workspace, asJSON bool) error {
 // notice. A failure to ask is a reason to say nothing extra, never a
 // reason to fail an abort that already succeeded.
 func untrackedDocs(ctx context.Context, ws *workspace) []string {
-	res, err := gitx.New(ws.root).RunExit(ctx,
+	res, err := newGitRunner(ctx, ws.root).RunExit(ctx,
 		"ls-files", "--others", "--exclude-standard", "-z", "--", ws.config.DocsDir)
 	if err != nil || res.ExitCode != 0 {
 		return nil

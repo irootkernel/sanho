@@ -59,6 +59,8 @@ type Repo struct {
 	docsDir     string
 	git         *gitx.Runner
 	hooks       HookConfig
+	executable  func() (string, error)
+	maxScanSize int64
 	inspection  *inspectionPolicy
 	observation *inspectionPolicy
 
@@ -73,6 +75,27 @@ type Repo struct {
 func (r *Repo) WithHooks(config HookConfig) *Repo {
 	r.hooks = config
 	return r
+}
+
+// WithExecutable overrides os.Executable when resolving the binary path
+// embedded in default-mode hooks. Passing nil restores os.Executable.
+func (r *Repo) WithExecutable(fn func() (string, error)) *Repo {
+	r.executable = fn
+	return r
+}
+
+// WithMaxScanSize overrides markers.MaxScanSize for blob and worktree
+// conflict-marker scans. Non-positive values restore markers.MaxScanSize.
+func (r *Repo) WithMaxScanSize(limit int64) *Repo {
+	r.maxScanSize = limit
+	return r
+}
+
+func (r *Repo) scanSizeLimit() int64 {
+	if r.maxScanSize > 0 {
+		return r.maxScanSize
+	}
+	return markers.MaxScanSize
 }
 
 // New returns a Repo rooted at workDir (the worktree root) for docsDir
@@ -615,8 +638,9 @@ func (r *Repo) scanBlobs(ctx context.Context, targets []scanTarget, where string
 	}
 
 	var small, large []scanTarget
+	limit := r.scanSizeLimit()
 	for _, target := range targets {
-		if sizes[target.object] > markers.MaxScanSize {
+		if sizes[target.object] > limit {
 			large = append(large, target)
 			continue
 		}

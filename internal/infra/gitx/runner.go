@@ -34,14 +34,16 @@ const killWaitDelay = 3 * time.Second
 
 // Runner executes git with a fixed working directory and policy.
 type Runner struct {
-	dir          string
-	timeout      time.Duration
-	network      bool
-	extraEnv     []string
-	config       []string
-	stdoutLimit  int64
-	inspection   bool
-	localObjects bool
+	dir              string
+	timeout          time.Duration
+	network          bool
+	baseEnv          []string
+	inheritIndexFile bool
+	extraEnv         []string
+	config           []string
+	stdoutLimit      int64
+	inspection       bool
+	localObjects     bool
 }
 
 // ErrInspectionPolicyUnavailable means Git cannot enforce the inspection policy.
@@ -50,8 +52,8 @@ var ErrInspectionPolicyUnavailable = errors.New("read-only Git execution control
 // NewInspection establishes controls before any repository-dependent command.
 // The global no-lazy-fetch option is deliberately probed: unsupported Git must
 // reject inspection instead of silently ignoring a newer environment variable.
-func NewInspection(ctx context.Context, dir string) (*Runner, error) {
-	r := New(dir)
+func NewInspection(ctx context.Context, dir string, opts ...Option) (*Runner, error) {
+	r := New(dir, opts...)
 	r.inspection = true
 	res, err := r.RunExit(ctx, "--version")
 	if err != nil {
@@ -66,6 +68,7 @@ func NewInspection(ctx context.Context, dir string) (*Runner, error) {
 // WithOptions derives a runner without losing its execution or timeout policy.
 func (r *Runner) WithOptions(opts ...Option) *Runner {
 	derived := *r
+	derived.baseEnv = cloneEnv(r.baseEnv)
 	derived.extraEnv = append([]string(nil), r.extraEnv...)
 	derived.config = append([]string(nil), r.config...)
 	for _, option := range opts {
@@ -114,6 +117,35 @@ func WithNetwork() Option { return func(r *Runner) { r.network = true } }
 // commit-tree). GIT_TERMINAL_PROMPT=0 is always set regardless.
 func WithEnv(kv ...string) Option { return func(r *Runner) { r.extraEnv = append(r.extraEnv, kv...) } }
 
+// WithBaseEnv replaces the inherited process environment (os.Environ()) used
+// as the starting point for child git commands. Passing nil restores
+// os.Environ().
+func WithBaseEnv(environ []string) Option {
+	return func(r *Runner) { r.baseEnv = cloneEnv(environ) }
+}
+
+func cloneEnv(environ []string) []string {
+	if environ == nil {
+		return nil
+	}
+	out := make([]string, len(environ))
+	copy(out, environ)
+	return out
+}
+
+func lookupEnvValue(baseEnv []string, key string) (string, bool) {
+	if baseEnv == nil {
+		return os.LookupEnv(key)
+	}
+	prefix := key + "="
+	for i := len(baseEnv) - 1; i >= 0; i-- {
+		if value, ok := strings.CutPrefix(baseEnv[i], prefix); ok {
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // WithInheritedIndexFile passes this process's own GIT_INDEX_FILE
 // through to the child EXPLICITLY, and is a no-op when the variable is
 // unset.
@@ -134,11 +166,7 @@ func WithEnv(kv ...string) Option { return func(r *Runner) { r.extraEnv = append
 // and every OTHER git invocation sanho makes — every command against the
 // private canonical clone above all — is free of it.
 func WithInheritedIndexFile() Option {
-	return func(r *Runner) {
-		if value, ok := os.LookupEnv(indexFileEnvVar); ok {
-			r.extraEnv = append(r.extraEnv, indexFileEnvVar+"="+value)
-		}
-	}
+	return func(r *Runner) { r.inheritIndexFile = true }
 }
 
 // indexFileEnvVar is the variable WithInheritedIndexFile forwards and
@@ -301,7 +329,16 @@ func scrubRepoScopedEnv(environ []string) []string {
 // regardless of whether a duplicate key happens to appear earlier in
 // os.Environ().
 func (r *Runner) env() []string {
-	env := append(scrubRepoScopedEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
+	base := r.baseEnv
+	if base == nil {
+		base = os.Environ()
+	}
+	env := append(scrubRepoScopedEnv(base), "GIT_TERMINAL_PROMPT=0")
+	if r.inheritIndexFile {
+		if value, ok := lookupEnvValue(r.baseEnv, indexFileEnvVar); ok {
+			env = append(env, indexFileEnvVar+"="+value)
+		}
+	}
 	if r.network {
 		connectSecs := int(NetworkConnectTimeout / time.Second)
 		env = append(env, fmt.Sprintf("GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=%d", connectSecs))

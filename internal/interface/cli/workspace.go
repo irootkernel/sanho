@@ -31,7 +31,7 @@ func newWorkspaceForgetCmd() *cobra.Command {
 }
 
 func runWorkspaceForget(cmd *cobra.Command, workspaceID string) error {
-	file, err := openRegistry()
+	file, err := openRegistry(cmd.Context())
 	if err != nil {
 		return err
 	}

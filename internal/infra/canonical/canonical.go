@@ -115,12 +115,54 @@ const (
 	networkTimeout = 120 * time.Second
 )
 
+// Options configures Store and Ensure behavior. Zero/nil values preserve
+// package defaults.
+type Options struct {
+	BaseEnv     []string
+	Now         func() time.Time
+	Lock        fsx.LockOptions
+	MaxScanSize int64
+}
+
+func (o Options) clone() Options {
+	if o.BaseEnv != nil {
+		copied := make([]string, len(o.BaseEnv))
+		copy(copied, o.BaseEnv)
+		o.BaseEnv = copied
+	}
+	return o
+}
+
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
+}
+
+func (o Options) scanSizeLimit() int64 {
+	if o.MaxScanSize > 0 {
+		return o.MaxScanSize
+	}
+	return markers.MaxScanSize
+}
+
+func newGitRunner(dir string, opts Options, extra ...gitx.Option) *gitx.Runner {
+	all := make([]gitx.Option, 0, len(extra)+1)
+	if opts.BaseEnv != nil {
+		all = append(all, gitx.WithBaseEnv(opts.BaseEnv))
+	}
+	all = append(all, extra...)
+	return gitx.New(dir, all...)
+}
+
 // Store is a handle on the private bare clone at
 // <git-common-dir>/sanho/canonical.
 type Store struct {
 	dir            string // clone directory
 	url            string // origin URL (from workspace config)
 	branch         string // resolved publication branch (main|master)
+	opts           Options
 	observationGit *gitx.Runner
 	// fresh marks a Store that Ensure built in this call, which means it
 	// has just fetched. It exists so callers stop fetching twice: `init`
@@ -161,15 +203,27 @@ func CloneDir(appCommonDir string) string {
 // decided to rewrite it. Nothing downstream can tell the difference, so
 // the check belongs here, once.
 func Open(appCommonDir, url string) (*Store, error) {
-	return open(appCommonDir, url, nil)
+	return OpenWithOptions(appCommonDir, url, Options{})
+}
+
+// OpenWithOptions opens an existing clone with opts applied to its git,
+// clock, lock, and document-size boundaries.
+func OpenWithOptions(appCommonDir, url string, opts Options) (*Store, error) {
+	return open(appCommonDir, url, nil, opts)
 }
 
 // OpenObservation opens the existing clone under the application's read policy.
 func OpenObservation(appCommonDir, url string, run *gitx.Runner) (*Store, error) {
-	return open(appCommonDir, url, run.InDir(CloneDir(appCommonDir)))
+	return OpenObservationWithOptions(appCommonDir, url, run, Options{})
 }
 
-func open(appCommonDir, url string, observation *gitx.Runner) (*Store, error) {
+// OpenObservationWithOptions opens the existing clone under the application's
+// read policy with opts applied to its non-runner boundaries.
+func OpenObservationWithOptions(appCommonDir, url string, run *gitx.Runner, opts Options) (*Store, error) {
+	return open(appCommonDir, url, run.InDir(CloneDir(appCommonDir)), opts)
+}
+
+func open(appCommonDir, url string, observation *gitx.Runner, opts Options) (*Store, error) {
 	dir := CloneDir(appCommonDir)
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -180,7 +234,7 @@ func open(appCommonDir, url string, observation *gitx.Runner) (*Store, error) {
 	}
 
 	ctx := context.Background()
-	s := &Store{dir: dir, url: url, branch: defaultBranch, observationGit: observation}
+	s := &Store{dir: dir, url: url, branch: defaultBranch, opts: opts.clone(), observationGit: observation}
 	if err := requireOwnRepository(ctx, dir, s.readRunner()); err != nil {
 		return nil, err
 	}
@@ -199,7 +253,7 @@ func (s *Store) readRunner() *gitx.Runner {
 	if s.observationGit != nil {
 		return s.observationGit
 	}
-	return gitx.New(s.dir)
+	return newGitRunner(s.dir, s.opts)
 }
 
 // requireOwnRepository fails unless dir is the git directory of the
@@ -268,29 +322,36 @@ func samePath(a, b string) bool {
 // The lock still spans the whole create-or-adopt decision, so a waiter
 // adopts the winner's clone rather than building a second one over it.
 func Ensure(ctx context.Context, appCommonDir, url string) (*Store, error) {
+	return EnsureWithOptions(ctx, appCommonDir, url, Options{})
+}
+
+// EnsureWithOptions opens the clone, creating it when absent, with opts
+// applied to all git, clock, lock, and document-size boundaries.
+func EnsureWithOptions(ctx context.Context, appCommonDir, url string, opts Options) (*Store, error) {
+	opts = opts.clone()
 	dir := CloneDir(appCommonDir)
 	switch present, err := cloneExists(dir); {
 	case err != nil:
 		return nil, err
 	case present:
-		return openAndReconcile(ctx, appCommonDir, url)
+		return openAndReconcile(ctx, appCommonDir, url, opts)
 	}
 
 	var store *Store
 	lockPath := filepath.Join(appCommonDir, cloneLockName)
-	lockErr := fsx.WithFlock(ctx, lockPath, func() error {
+	lockErr := fsx.WithFlockOptions(ctx, lockPath, opts.Lock, func() error {
 		// Re-stat under the lock: another process may have finished the
 		// rename while this one waited.
 		switch present, err := cloneExists(dir); {
 		case err != nil:
 			return err
 		case present:
-			built, openErr := openAndReconcile(ctx, appCommonDir, url)
+			built, openErr := openAndReconcile(ctx, appCommonDir, url, opts)
 			store = built
 			return openErr
 		}
 
-		built, err := buildClone(ctx, dir, url)
+		built, err := buildClone(ctx, dir, url, opts)
 		store = built
 		return err
 	})
@@ -311,7 +372,7 @@ func Ensure(ctx context.Context, appCommonDir, url string) (*Store, error) {
 // so that nothing mistakes it for the clone. On any failure it is
 // removed; after a successful rename the removal is a no-op because the
 // path no longer exists.
-func buildClone(ctx context.Context, dir, url string) (*Store, error) {
+func buildClone(ctx context.Context, dir, url string, opts Options) (*Store, error) {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return nil, fmt.Errorf("canonical: create clone directory %s: %w", parent, err)
@@ -330,7 +391,7 @@ func buildClone(ctx context.Context, dir, url string) (*Store, error) {
 	if err := os.Chmod(staging, 0700); err != nil {
 		return nil, fmt.Errorf("canonical: restrict clone permissions %s: %w", staging, err)
 	}
-	s, err := initClone(ctx, staging, url)
+	s, err := initClone(ctx, staging, url, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -360,8 +421,8 @@ func removeStagingLeftovers(parent string) {
 }
 
 // openAndReconcile is Ensure's existing-clone path.
-func openAndReconcile(ctx context.Context, appCommonDir, url string) (*Store, error) {
-	s, err := Open(appCommonDir, url)
+func openAndReconcile(ctx context.Context, appCommonDir, url string, opts Options) (*Store, error) {
+	s, err := OpenWithOptions(appCommonDir, url, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -396,8 +457,8 @@ func cloneExists(dir string) (bool, error) {
 	}
 }
 
-func initClone(ctx context.Context, dir, url string) (*Store, error) {
-	run := gitx.New(dir)
+func initClone(ctx context.Context, dir, url string, opts Options) (*Store, error) {
+	run := newGitRunner(dir, opts)
 	if _, err := run.Run(ctx, "init", "--bare", "--quiet"); err != nil {
 		return nil, fmt.Errorf("canonical: init clone %s: %w", dir, err)
 	}
@@ -405,7 +466,7 @@ func initClone(ctx context.Context, dir, url string) (*Store, error) {
 		return nil, fmt.Errorf("canonical: set origin %s: %w", url, err)
 	}
 
-	s := &Store{dir: dir, url: url, branch: defaultBranch}
+	s := &Store{dir: dir, url: url, branch: defaultBranch, opts: opts}
 	if err := s.Fetch(ctx); err != nil {
 		return nil, err
 	}
@@ -437,7 +498,7 @@ func initClone(ctx context.Context, dir, url string) (*Store, error) {
 // asking `git remote` the direct question costs one invocation and
 // removes the inference entirely.
 func (s *Store) reconcileExisting(ctx context.Context) error {
-	run := gitx.New(s.dir)
+	run := newGitRunner(s.dir, s.opts)
 	present, err := s.hasOriginRemote(ctx)
 	if err != nil {
 		return err
@@ -478,7 +539,7 @@ func (s *Store) reconcileExisting(ctx context.Context) error {
 // `origin`, by asking `git remote` rather than by inferring it from a
 // config key.
 func (s *Store) hasOriginRemote(ctx context.Context) (bool, error) {
-	res, err := gitx.New(s.dir).Run(ctx, "remote")
+	res, err := newGitRunner(s.dir, s.opts).Run(ctx, "remote")
 	if err != nil {
 		return false, fmt.Errorf("canonical: list remotes in %s: %w", s.dir, err)
 	}
@@ -516,7 +577,7 @@ func (s *Store) refExists(ctx context.Context, ref string) (bool, error) {
 }
 
 func (s *Store) persistBranch(ctx context.Context) error {
-	if _, err := gitx.New(s.dir).Run(ctx, "config", branchConfigKey, s.branch); err != nil {
+	if _, err := newGitRunner(s.dir, s.opts).Run(ctx, "config", branchConfigKey, s.branch); err != nil {
 		return fmt.Errorf("canonical: record publication branch in %s: %w", s.dir, err)
 	}
 	return nil
@@ -567,7 +628,7 @@ func (s *Store) Fetch(ctx context.Context) error {
 }
 
 func (s *Store) recordFetch() error {
-	stamp := []byte(time.Now().UTC().Format(time.RFC3339Nano))
+	stamp := []byte(s.opts.now().UTC().Format(time.RFC3339Nano))
 	path := filepath.Join(s.dir, fetchMarkerName)
 	if err := fsx.WriteFileAtomic(path, stamp, 0644); err != nil {
 		return fmt.Errorf("canonical: record fetch time %s: %w", path, err)
@@ -587,7 +648,7 @@ func (s *Store) Age() (age time.Duration, ok bool) {
 	if err != nil {
 		return 0, false
 	}
-	if age = time.Since(at); age < 0 {
+	if age = s.opts.now().Sub(at); age < 0 {
 		age = 0
 	}
 	return age, true
@@ -1002,7 +1063,7 @@ func (s *Store) ReadDocument(ctx context.Context, commit, path string) (Document
 	}
 
 	document := Document{Path: path, OID: fields[0], Size: size}
-	if size > markers.MaxScanSize {
+	if size > s.opts.scanSizeLimit() {
 		binary, sniffErr := s.sniffBinary(ctx, document.OID)
 		if sniffErr != nil {
 			return Document{}, fmt.Errorf("canonical: read %s in %s: %w", spec, s.dir, sniffErr)
@@ -1049,7 +1110,7 @@ func (s *Store) FetchFromApp(ctx context.Context, appGitDir, ref string) error {
 	if s.observationGit != nil {
 		return s.fetchObservationTip(ctx, appGitDir, ref)
 	}
-	if _, err := gitx.New(s.dir).Run(ctx, "fetch", "--no-tags", "--quiet", appGitDir, ref); err != nil {
+	if _, err := newGitRunner(s.dir, s.opts).Run(ctx, "fetch", "--no-tags", "--quiet", appGitDir, ref); err != nil {
 		return fmt.Errorf("canonical: import %s from app repository %s: %w", ref, appGitDir, err)
 	}
 	return nil
@@ -1059,7 +1120,7 @@ func (s *Store) FetchFromApp(ctx context.Context, appGitDir, ref string) error {
 // repository's object database and returns its OID, so merges and
 // checkouts can run app-side (used by sync/pull).
 func (s *Store) FetchIntoApp(ctx context.Context, appGitDir string) (headCommit string, err error) {
-	run := gitx.New(appGitDir)
+	run := newGitRunner(appGitDir, s.opts)
 	if _, err := run.Run(ctx, "fetch", "--no-tags", "--quiet", s.dir, s.remoteRef()); err != nil {
 		return "", fmt.Errorf("canonical: import %s into app repository %s: %w", s.branch, appGitDir, err)
 	}
@@ -1075,7 +1136,7 @@ func (s *Store) FetchIntoApp(ctx context.Context, appGitDir string) (headCommit 
 // caller treats failures as diagnostics because publication has already
 // landed by the time this runs.
 func (s *Store) GcAuto(ctx context.Context) error {
-	if _, err := gitx.New(s.dir).Run(ctx, "gc", "--auto", "--quiet"); err != nil {
+	if _, err := newGitRunner(s.dir, s.opts).Run(ctx, "gc", "--auto", "--quiet"); err != nil {
 		return fmt.Errorf("canonical: maintain private clone %s: %w", s.dir, err)
 	}
 	return nil
@@ -1090,7 +1151,7 @@ func (s *Store) GcAuto(ctx context.Context) error {
 // pushed.
 func (s *Store) CommitDocsTree(ctx context.Context, tree, parent, authorName, authorEmail, message string) (string, error) {
 	name := identityName(authorName, authorEmail)
-	run := gitx.New(s.dir, gitx.WithEnv(
+	run := newGitRunner(s.dir, s.opts, gitx.WithEnv(
 		"GIT_AUTHOR_NAME="+name,
 		"GIT_AUTHOR_EMAIL="+authorEmail,
 		"GIT_COMMITTER_NAME="+name,
@@ -1146,7 +1207,7 @@ func (s *Store) PushHead(ctx context.Context, newHead, expectedOld string) error
 	}
 	args = append(args, remoteName, newHead+":refs/heads/"+s.branch)
 
-	run := gitx.New(s.dir, gitx.WithNetwork(), gitx.WithTimeout(networkTimeout))
+	run := newGitRunner(s.dir, s.opts, gitx.WithNetwork(), gitx.WithTimeout(networkTimeout))
 	res, err := run.RunExit(ctx, args...)
 	if err != nil {
 		return fmt.Errorf("%w: push to %s: %s", ErrUnreachable, s.url, err)

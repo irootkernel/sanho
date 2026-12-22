@@ -65,7 +65,7 @@ func syncDetails(err error) *SyncErrorDetails {
 }
 
 func catalogRecoveryID(id string) *string {
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		if entry.ID == id && entry.RecoveryID != "" {
 			return &entry.RecoveryID
 		}

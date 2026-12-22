@@ -105,17 +105,23 @@ type MergeResult struct {
 // file next to the user's docs would be an untracked file sanho created
 // in a repository it promises not to write to.
 func MergeTree(ctx context.Context, repoDir string, baseTree, oursTree, theirsTree string) (MergeResult, error) {
-	return mergeTree(ctx, gitx.New(repoDir), repoDir, false, baseTree, oursTree, theirsTree)
+	return MergeTreeWithOptions(ctx, repoDir, baseTree, oursTree, theirsTree, Options{})
 }
 
-func mergeTree(ctx context.Context, run *gitx.Runner, repoDir string, observe bool, baseTree, oursTree, theirsTree string) (MergeResult, error) {
+// MergeTreeWithOptions runs MergeTree with opts applied to git execution and
+// merge-lock acquisition.
+func MergeTreeWithOptions(ctx context.Context, repoDir string, baseTree, oursTree, theirsTree string, opts Options) (MergeResult, error) {
+	return mergeTree(ctx, newGitRunner(repoDir, opts), repoDir, false, opts.Lock, baseTree, oursTree, theirsTree)
+}
+
+func mergeTree(ctx context.Context, run *gitx.Runner, repoDir string, observe bool, lock fsx.LockOptions, baseTree, oursTree, theirsTree string) (MergeResult, error) {
 	lockPath, err := mergeLockPath(ctx, run, repoDir)
 	if err != nil {
 		return MergeResult{}, err
 	}
 
 	var result MergeResult
-	lockErr := fsx.WithFlock(ctx, lockPath, func() error {
+	lockErr := fsx.WithFlockOptions(ctx, lockPath, lock, func() error {
 		var err error
 		if observe {
 			if err := admitObservationMerge(ctx, run, baseTree, oursTree, theirsTree); err != nil {

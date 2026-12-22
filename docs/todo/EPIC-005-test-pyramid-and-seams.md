@@ -471,7 +471,7 @@ or CLI runtime behavior.
 **Goal:** Enable race-free concurrent in-process CLI/adapter testing without
 changing any external contract or production default.
 
-- [ ] Localize `verbose` per invocation (`root.go:147`), implement `cli.Env`
+- [x] Localize `verbose` per invocation (`root.go:147`), implement `cli.Env`
   and `cli.RunWithEnv`, route **every** `gitx`, `appgit`, and `canonical`
   construction across `internal/interface/cli` (including `init.go`,
   `migrate.go`, `doctor.go`, `clean.go`, `diff.go`, `sync.go`,
@@ -480,15 +480,15 @@ changing any external contract or production default.
   `sync.OnceValue` `cli.Catalog()` (updating `catalog_test.go`'s
   `catalogInfrastructure`), and add the fast non-repo `.git` precheck in
   `openWorkspaceWithPolicy` (TSO-02, TSO-04).
-- [ ] Implement `fsx.LockOptions` / `fsx.WithFlockOptions` and
+- [x] Implement `fsx.LockOptions` / `fsx.WithFlockOptions` and
   `registry.Options` / `OpenWithOptions` / `ObserveWithOptions` (TSO-04).
-- [ ] Implement `gitx.WithBaseEnv` (and `opts ...Option` on
+- [x] Implement `gitx.WithBaseEnv` (and `opts ...Option` on
   `gitx.NewInspection`), `appgit.Repo.WithExecutable` (`hooks.go:518`) /
   `WithMaxScanSize` (and `opts ...gitx.Option` on `appgit.NewInspection`), and
   `canonical.Options{BaseEnv, Now, Lock, MaxScanSize}` (`EnsureWithOptions`,
   `OpenWithOptions`, `OpenObservationWithOptions`) applied consistently across
   all internal `Store` operations (TSO-04).
-- [ ] Add seam parity, concurrent `-race` `cli.RunWithEnv`, and hook-target
+- [x] Add seam parity, concurrent `-race` `cli.RunWithEnv`, and hook-target
   tests proving: (a) zero-value defaults and byte-identical `version --json`,
   `version --verbose --json`, and `version --contract --json` outputs, and (b)
   `init`, `migrate`, and `doctor --fix` write `Env.Executable` into every

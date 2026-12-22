@@ -168,19 +168,20 @@ func runDoctor(cmd *cobra.Command, fix, asJSON bool) error {
 // degradeWorkspace keeps the discovered worktree and config roots and
 // supplies defaults for doctor's checks when a workspace config is corrupt.
 func degradeWorkspace(ctx context.Context, ws *workspace) bool {
-	run := gitx.New(ws.root)
+	run := newGitRunner(ctx, ws.root)
 	if ws.gitDir == "" {
 		if err := ws.readGitDirs(ctx, run, true); err != nil {
 			return false
 		}
 	}
+	ws.env = envFromContext(ctx)
 	var err error
-	if ws.homeDir, err = resolveHome(); err != nil {
+	if ws.homeDir, err = resolveHome(ctx); err != nil {
 		return false
 	}
 	ws.config = wsstate.Config{}
 	ws.config.ApplyDefaults()
-	ws.repo = appgit.New(ws.root, ws.config.DocsDir, run)
+	ws.repo = newAppRepo(ctx, ws.root, ws.config.DocsDir, run)
 	return true
 }
 
@@ -188,7 +189,7 @@ func degradeWorkspace(ctx context.Context, ws *workspace) bool {
 // enforcing a minimum: sanho uses whatever git is installed, and an
 // older one fails with git's own clear error where it matters.
 func checkGitVersion(ctx context.Context, ws *workspace, out *report) {
-	line, err := gitx.New(ws.root).Line(ctx, "--version")
+	line, err := newGitRunner(ctx, ws.root).Line(ctx, "--version")
 	if err != nil {
 		out.warn("git", "could not read the git version: %s", causeOf(err))
 		return
@@ -340,7 +341,7 @@ func checkOriginReachable(ctx context.Context, ws *workspace, store *canonical.S
 	probeCtx, cancel := context.WithTimeout(ctx, originProbeTimeout)
 	defer cancel()
 
-	run := gitx.New(store.Dir(), gitx.WithNetwork(), gitx.WithTimeout(originProbeTimeout))
+	run := newGitRunner(ctx, store.Dir(), gitx.WithNetwork(), gitx.WithTimeout(originProbeTimeout))
 	res, err := run.RunExit(probeCtx, "ls-remote", "--exit-code", "--heads", ws.config.DocsRepoURL)
 	switch {
 	case err != nil:
@@ -548,7 +549,7 @@ func checkBaseReachable(ctx context.Context, ws *workspace, base provenance.Base
 // lock probe matters because a stale holder is invisible in the file
 // itself and shows up only as an unexplained hang elsewhere (the state contract).
 func checkRegistry(ctx context.Context, out *report) {
-	file, err := openRegistry()
+	file, err := openRegistry(ctx)
 	if err != nil {
 		out.warn("registry", "could not open the sanho home: %s", causeOf(err))
 		return
@@ -562,7 +563,7 @@ func checkRegistry(ctx context.Context, out *report) {
 	probeCtx, cancel := context.WithTimeout(ctx, registryProbeTimeout)
 	defer cancel()
 
-	if err := fsx.WithFlock(probeCtx, lockPath, func() error { return nil }); err != nil {
+	if err := fsx.WithFlockOptions(probeCtx, lockPath, envFromContext(ctx).lockOptions(), func() error { return nil }); err != nil {
 		out.warn("registry", "the registry lock is not available: %s", registryLockHint(lockPath))
 		return
 	}

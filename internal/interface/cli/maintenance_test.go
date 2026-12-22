@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,21 +11,21 @@ import (
 )
 
 func TestCloneMaintenanceFailureIsVerboseOnly(t *testing.T) {
-	previous := verbose
-	t.Cleanup(func() { verbose = previous })
-
 	cmd := &cobra.Command{}
 	var stderr bytes.Buffer
 	cmd.SetErr(&stderr)
 	err := errors.New("gc unavailable")
 
-	verbose = false
+	state := &cliState{}
+	cmd.SetContext(context.WithValue(context.Background(), invocationKey{}, state))
+
+	state.verbose = false
 	reportCloneMaintenance(cmd, err)
 	if stderr.Len() != 0 {
 		t.Fatalf("non-verbose diagnostic = %q, want silence", stderr.String())
 	}
 
-	verbose = true
+	state.verbose = true
 	reportCloneMaintenance(cmd, err)
 	if got := stderr.String(); !strings.Contains(got, "private canonical clone maintenance skipped: gc unavailable") {
 		t.Fatalf("verbose diagnostic = %q", got)

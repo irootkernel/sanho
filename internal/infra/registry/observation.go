@@ -22,13 +22,19 @@ const (
 // Observe reads without opening the registry for repair. With a primary
 // present it uses the same lock as writers, including their bounded wait.
 func Observe(ctx context.Context, home string) (state State, source ObservationSource, err error) {
-	f := File{homeDir: home}
+	return ObserveWithOptions(ctx, home, Options{})
+}
+
+// ObserveWithOptions reads without opening the registry for repair using opts
+// for lock acquisition when a primary file is present.
+func ObserveWithOptions(ctx context.Context, home string, opts Options) (state State, source ObservationSource, err error) {
+	f := File{homeDir: home, lock: opts.Lock}
 	// Lstat distinguishes a missing primary from a dangling link, which is
 	// a present but unreadable primary.
 	if _, err := os.Lstat(f.statePath()); errors.Is(err, os.ErrNotExist) {
 		return emptyState(), ObservationPrimary, nil
 	}
-	err = fsx.WithFlock(ctx, f.lockPath(), func() error {
+	err = fsx.WithFlockOptions(ctx, f.lockPath(), f.lock, func() error {
 		state, source, err = f.observeLocked()
 		return err
 	})

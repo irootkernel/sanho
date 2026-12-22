@@ -78,14 +78,14 @@ func runDiff(cmd *cobra.Command, opts diffOptions) error {
 	}
 
 	fromTree, toTree := base.Tree, ""
-	runner := gitx.New(store.Dir())
+	runner := newGitRunner(ctx, store.Dir())
 	if opts.local {
 		toTree, err = ws.repo.HeadDocsTree(ctx)
 		if err != nil {
 			return fmt.Errorf("read the docs tree of HEAD: %w", err)
 		}
 		objects := filepath.Join(store.Dir(), "objects")
-		runner = gitx.New(ws.root, gitx.WithEnv("GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects))
+		runner = newGitRunner(ctx, ws.root, gitx.WithEnv("GIT_ALTERNATE_OBJECT_DIRECTORIES="+objects))
 	} else {
 		_, toTree, err = store.Head(ctx)
 		if errors.Is(err, pubdom.ErrEmptyBranch) {

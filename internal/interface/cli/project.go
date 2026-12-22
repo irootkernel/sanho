@@ -41,7 +41,7 @@ func newProjectAddCmd() *cobra.Command {
 }
 
 func runProjectAdd(cmd *cobra.Command, project, url string) error {
-	file, err := openRegistry()
+	file, err := openRegistry(cmd.Context())
 	if err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func newProjectDeleteCmd() *cobra.Command {
 // way, since deleting them would erase observations the checkouts
 // themselves can still refresh.
 func runProjectDelete(cmd *cobra.Command, project string, force bool) error {
-	file, err := openRegistry()
+	file, err := openRegistry(cmd.Context())
 	if err != nil {
 		return err
 	}

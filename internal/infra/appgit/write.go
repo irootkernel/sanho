@@ -351,6 +351,7 @@ func (r *Repo) ScanWorktreeDocsForMarkers(ctx context.Context) ([]string, error)
 	}
 
 	var conflicted []string
+	limit := r.scanSizeLimit()
 	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return fmt.Errorf("appgit: walk docs directory %s: %w", path, err)
@@ -372,7 +373,7 @@ func (r *Repo) ScanWorktreeDocsForMarkers(ctx context.Context) ([]string, error)
 		if err != nil {
 			return fmt.Errorf("appgit: stat %s: %w", name, err)
 		}
-		if info.Size() > markers.MaxScanSize {
+		if info.Size() > limit {
 			// the merge contract's order, as corrected by F-M8: classify first, then
 			// apply the size rule. A large *binary* file — an image, a
 			// PDF, a recording under docs/ — cannot carry a conflict

@@ -32,6 +32,25 @@ const lockPollInterval = 20 * time.Millisecond
 // Callers surface it with the lock path and a next step (the guidance contract).
 var ErrLockTimeout = errors.New("timed out waiting for file lock")
 
+// LockOptions configures WithFlockOptions. Non-positive fields fall back to
+// DefaultLockTimeout and lockPollInterval.
+type LockOptions struct {
+	Timeout      time.Duration
+	PollInterval time.Duration
+}
+
+func (o LockOptions) resolve() (timeout, pollInterval time.Duration) {
+	timeout = o.Timeout
+	if timeout <= 0 {
+		timeout = DefaultLockTimeout
+	}
+	pollInterval = o.PollInterval
+	if pollInterval <= 0 {
+		pollInterval = lockPollInterval
+	}
+	return timeout, pollInterval
+}
+
 // WriteFileAtomic durably replaces path with data: unique temp file in
 // the same directory, permissions perm, fsync on the file, atomic
 // rename, fsync on the directory. Never leaves a partial target.
@@ -87,6 +106,15 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) (returnErr erro
 // DefaultLockTimeout, returning ErrLockTimeout on expiry. The lock is
 // always released; fn's error is returned verbatim.
 func WithFlock(ctx context.Context, lockPath string, fn func() error) error {
+	return WithFlockOptions(ctx, lockPath, LockOptions{}, fn)
+}
+
+// WithFlockOptions runs fn while holding an exclusive flock on lockPath
+// (created 0600 if absent). Non-positive fields in opts fall back to
+// DefaultLockTimeout and lockPollInterval. Acquisition respects ctx and
+// returns ErrLockTimeout on expiry. The lock is always released; fn's error
+// is returned verbatim.
+func WithFlockOptions(ctx context.Context, lockPath string, opts LockOptions, fn func() error) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -97,7 +125,7 @@ func WithFlock(ctx context.Context, lockPath string, fn func() error) error {
 	}
 	defer func() { _ = f.Close() }()
 
-	if err := acquireFlock(ctx, f, lockPath); err != nil {
+	if err := acquireFlock(ctx, f, lockPath, opts); err != nil {
 		return err
 	}
 	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
@@ -106,10 +134,11 @@ func WithFlock(ctx context.Context, lockPath string, fn func() error) error {
 }
 
 // acquireFlock polls for an exclusive, non-blocking flock on f until it
-// succeeds, ctx is done, or DefaultLockTimeout (bounded further by any
+// succeeds, ctx is done, or the resolved timeout (bounded further by any
 // earlier ctx deadline) elapses.
-func acquireFlock(ctx context.Context, f *os.File, lockPath string) error {
-	deadline := time.Now().Add(DefaultLockTimeout)
+func acquireFlock(ctx context.Context, f *os.File, lockPath string, opts LockOptions) error {
+	timeout, pollInterval := opts.resolve()
+	deadline := time.Now().Add(timeout)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
 	}
@@ -128,7 +157,7 @@ func acquireFlock(ctx context.Context, f *os.File, lockPath string) error {
 		if remaining <= 0 {
 			return fmt.Errorf("%w: %s", ErrLockTimeout, lockPath)
 		}
-		wait := lockPollInterval
+		wait := pollInterval
 		if remaining < wait {
 			wait = remaining
 		}

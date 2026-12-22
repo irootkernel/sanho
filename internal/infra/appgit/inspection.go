@@ -23,8 +23,8 @@ type inspectionPolicy struct {
 // NewInspection binds local readers without constructing a canonical clone or
 // changing user configuration. Filter admission is deferred until a reached
 // worktree read, so note and marker diagnoses keep their normal precedence.
-func NewInspection(ctx context.Context, workDir, docsDir string) (*Repo, error) {
-	runner, err := gitx.NewInspection(ctx, workDir)
+func NewInspection(ctx context.Context, workDir, docsDir string, opts ...gitx.Option) (*Repo, error) {
+	runner, err := gitx.NewInspection(ctx, workDir, opts...)
 	if err != nil {
 		return nil, err
 	}

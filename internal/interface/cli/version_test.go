@@ -6,10 +6,7 @@ import (
 )
 
 func TestVersionTextIsCompact(t *testing.T) {
-	previousVerbose := verbose
-	verbose = false
-	t.Cleanup(func() { verbose = previousVerbose })
-	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"})
+	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"}, nil)
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 
@@ -24,10 +21,7 @@ func TestVersionTextIsCompact(t *testing.T) {
 }
 
 func TestVersionJSONIsCompact(t *testing.T) {
-	previousVerbose := verbose
-	verbose = false
-	t.Cleanup(func() { verbose = previousVerbose })
-	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"})
+	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"}, nil)
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
 	cmd.SetArgs([]string{"--json"})

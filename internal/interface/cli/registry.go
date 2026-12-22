@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"time"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
 	"github.com/irootkernel/sanho/internal/infra/registry"
@@ -70,7 +69,7 @@ func upsertWorkspace(ctx context.Context, file *registry.File, ws *workspace, ba
 			BaseCommit:    base.Commit,
 			BaseTree:      base.Tree,
 			ActorEmail:    ws.config.ActorEmail,
-			LastUpdatedAt: time.Now().UTC(),
+			LastUpdatedAt: envFromContext(ctx).now().UTC(),
 		}
 		return nil
 	})

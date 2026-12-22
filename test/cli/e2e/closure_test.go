@@ -85,7 +85,7 @@ func TestGuidanceClosure(t *testing.T) {
 	t.Parallel()
 	requireFixtureForEveryScenario(t)
 
-	for _, entry := range cli.Catalog {
+	for _, entry := range cli.Catalog() {
 		t.Run(entry.Scenario, func(t *testing.T) {
 			t.Parallel()
 			for _, command := range entry.NextCommands {

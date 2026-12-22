@@ -180,7 +180,7 @@ func (r *Repo) InstallHooks(ctx context.Context) error {
 	}
 	binary := "sanho"
 	if !portable {
-		binary, err = hookBinaryToken()
+		binary, err = r.hookBinaryToken()
 		if err != nil {
 			return err
 		}
@@ -207,7 +207,7 @@ func (r *Repo) RemoveHooks(ctx context.Context) error {
 	}
 	binary := "sanho"
 	if !portable {
-		binary, err = hookBinaryToken()
+		binary, err = r.hookBinaryToken()
 		if err != nil {
 			return err
 		}
@@ -236,7 +236,7 @@ func (r *Repo) HooksStatus(ctx context.Context) ([]HookState, error) {
 	}
 	binary := "sanho"
 	if !portable {
-		binary, err = hookBinaryToken()
+		binary, err = r.hookBinaryToken()
 		if err != nil {
 			return nil, err
 		}
@@ -515,8 +515,12 @@ func installHookLine(path string, hook Hook, binary string, portable bool) error
 	return writeHookFile(path, insertHookLine(lines, line), mode|ownerExecute)
 }
 
-func hookBinaryToken() (string, error) {
-	binary, err := os.Executable()
+func (r *Repo) hookBinaryToken() (string, error) {
+	executable := r.executable
+	if executable == nil {
+		executable = os.Executable
+	}
+	binary, err := executable()
 	if err != nil {
 		return "", fmt.Errorf("appgit: resolve the sanho executable: %w", err)
 	}

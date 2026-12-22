@@ -53,7 +53,6 @@ import (
 	"fmt"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
-	"github.com/irootkernel/sanho/internal/infra/canonical"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 	"github.com/irootkernel/sanho/internal/usecase/docsync"
 )
@@ -337,7 +336,7 @@ func (s statePort) precedesRecordedBase(ctx context.Context, candidate, recorded
 // `sanho sync --rebase-onto`: the tool's own rewrite-recovery advice.
 func (s statePort) absorbedByWorktree(ctx context.Context, recorded provenance.Base, hasRecorded bool, worktree, candidateTree string) bool {
 	for _, baseTree := range s.absorptionAncestors(ctx, recorded, hasRecorded) {
-		result, err := canonical.MergeTree(ctx, s.ws.root, baseTree, worktree, candidateTree)
+		result, err := mergeCanonicalTree(ctx, s.ws.root, baseTree, worktree, candidateTree)
 		if err == nil && result.Clean && result.Tree == worktree {
 			return true
 		}

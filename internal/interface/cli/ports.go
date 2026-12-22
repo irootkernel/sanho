@@ -16,10 +16,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
-	"time"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
 	"github.com/irootkernel/sanho/internal/infra/appgit"
@@ -47,8 +45,71 @@ type workspace struct {
 	config         wsstate.Config
 	repo           *appgit.Repo
 	observationGit *gitx.Runner
+	env            Env
 	// homeDir is the sanho home (~/.sanho unless SANHO_HOME).
 	homeDir string
+}
+
+func newGitRunner(ctx context.Context, dir string, opts ...gitx.Option) *gitx.Runner {
+	env := envFromContext(ctx)
+	if env.Environ != nil {
+		all := make([]gitx.Option, 0, len(opts)+1)
+		all = append(all, gitx.WithBaseEnv(env.Environ()))
+		all = append(all, opts...)
+		opts = all
+	}
+	return gitx.New(dir, opts...)
+}
+
+func newInspectionRunner(ctx context.Context, dir string, opts ...gitx.Option) (*gitx.Runner, error) {
+	env := envFromContext(ctx)
+	if env.Environ != nil {
+		all := make([]gitx.Option, 0, len(opts)+1)
+		all = append(all, gitx.WithBaseEnv(env.Environ()))
+		all = append(all, opts...)
+		opts = all
+	}
+	return gitx.NewInspection(ctx, dir, opts...)
+}
+
+func newAppRepo(ctx context.Context, workDir, docsDir string, run *gitx.Runner) *appgit.Repo {
+	if run == nil {
+		run = newGitRunner(ctx, workDir)
+	}
+	return appgit.New(workDir, docsDir, run).WithExecutable(envFromContext(ctx).Executable)
+}
+
+func newObservationAppRepo(ctx context.Context, workDir, docsDir string, run *gitx.Runner) *appgit.Repo {
+	return appgit.NewObservation(workDir, docsDir, run).WithExecutable(envFromContext(ctx).Executable)
+}
+
+func newInspectionAppRepo(ctx context.Context, workDir, docsDir string) (*appgit.Repo, error) {
+	var opts []gitx.Option
+	env := envFromContext(ctx)
+	if env.Environ != nil {
+		opts = append(opts, gitx.WithBaseEnv(env.Environ()))
+	}
+	repo, err := appgit.NewInspection(ctx, workDir, docsDir, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return repo.WithExecutable(env.Executable), nil
+}
+
+func openCanonicalStore(ctx context.Context, commonDir, url string, observation *gitx.Runner) (*canonical.Store, error) {
+	opts := envFromContext(ctx).canonicalOptions()
+	if observation != nil {
+		return canonical.OpenObservationWithOptions(commonDir, url, observation, opts)
+	}
+	return canonical.OpenWithOptions(commonDir, url, opts)
+}
+
+func ensureCanonicalStore(ctx context.Context, commonDir, url string) (*canonical.Store, error) {
+	return canonical.EnsureWithOptions(ctx, commonDir, url, envFromContext(ctx).canonicalOptions())
+}
+
+func mergeCanonicalTree(ctx context.Context, repoDir, baseTree, oursTree, theirsTree string) (canonical.MergeResult, error) {
+	return canonical.MergeTreeWithOptions(ctx, repoDir, baseTree, oursTree, theirsTree, envFromContext(ctx).canonicalOptions())
 }
 
 // openWorkspace resolves the selected managed workspace.
@@ -70,12 +131,25 @@ func openWorkspaceWithPolicy(ctx context.Context, observe bool) (*workspace, err
 	if err != nil {
 		return nil, err
 	}
-	run := gitx.New(target.root)
-	if observe {
-		run, err = gitx.NewInspection(ctx, target.root)
+	if !target.explicit {
+		found, err := hasConfig(target.root)
 		if err != nil {
 			return nil, err
 		}
+		if !found {
+			if err := requireCheckoutEntry(target.root, errNotWorkspace); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var run *gitx.Runner
+	if observe {
+		run, err = newInspectionRunner(ctx, target.root)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		run = newGitRunner(ctx, target.root)
 	}
 	loc, err := discoverWorkspace(ctx, target, run, managedWorkspace)
 	if err != nil {
@@ -84,7 +158,7 @@ func openWorkspaceWithPolicy(ctx context.Context, observe bool) (*workspace, err
 	cfg, err := loc.loadConfig()
 	if err != nil {
 		if errors.Is(err, wsstate.ErrConfigCorrupt) {
-			return &workspace{workspaceLocation: loc}, err
+			return &workspace{workspaceLocation: loc, env: envFromContext(ctx)}, err
 		}
 		return nil, err
 	}
@@ -92,19 +166,19 @@ func openWorkspaceWithPolicy(ctx context.Context, observe bool) (*workspace, err
 		return nil, err
 	}
 	if observe {
-		return bindWorkspaceWithPolicy(loc, cfg, run)
+		return bindWorkspaceWithPolicy(ctx, loc, cfg, run)
 	}
-	return bindWorkspace(loc, cfg)
+	return bindWorkspace(ctx, loc, cfg)
 }
 
-func bindWorkspace(loc workspaceLocation, cfg wsstate.Config) (*workspace, error) {
-	return bindWorkspaceWithPolicy(loc, cfg, nil)
+func bindWorkspace(ctx context.Context, loc workspaceLocation, cfg wsstate.Config) (*workspace, error) {
+	return bindWorkspaceWithPolicy(ctx, loc, cfg, nil)
 }
 
-func bindWorkspaceWithPolicy(loc workspaceLocation, cfg wsstate.Config, observation *gitx.Runner) (*workspace, error) {
-	ws := &workspace{workspaceLocation: loc, config: cfg, observationGit: observation}
+func bindWorkspaceWithPolicy(ctx context.Context, loc workspaceLocation, cfg wsstate.Config, observation *gitx.Runner) (*workspace, error) {
+	ws := &workspace{workspaceLocation: loc, config: cfg, observationGit: observation, env: envFromContext(ctx)}
 	var err error
-	if ws.homeDir, err = resolveHome(); err != nil {
+	if ws.homeDir, err = resolveHome(ctx); err != nil {
 		return nil, err
 	}
 	hooks, err := workspaceHookConfig(cfg)
@@ -112,14 +186,14 @@ func bindWorkspaceWithPolicy(loc workspaceLocation, cfg wsstate.Config, observat
 		return ws, err
 	}
 	if observation != nil {
-		ws.repo = appgit.NewObservation(loc.root, cfg.DocsDir, observation)
+		ws.repo = newObservationAppRepo(ctx, loc.root, cfg.DocsDir, observation)
 	} else {
-		run := gitx.New(loc.root)
+		run := newGitRunner(ctx, loc.root)
 		if !loc.explicit {
 			// Hooks still read the index inherited from a partial commit.
 			run = run.WithOptions(gitx.WithInheritedIndexFile())
 		}
-		ws.repo = appgit.New(loc.root, cfg.DocsDir, run).WithHooks(hooks)
+		ws.repo = newAppRepo(ctx, loc.root, cfg.DocsDir, run).WithHooks(hooks)
 	}
 
 	if cfg.SchemaVersion == 1 {
@@ -177,10 +251,11 @@ func sameFilesystemPath(left, right string) bool {
 // needed from the retired internal/config package (docs/architecture.md "Package boundaries"); it
 // is inlined here now that the package's only other caller, the daemon,
 // is gone.
-func resolveHome() (string, error) {
-	home := os.Getenv("SANHO_HOME")
+func resolveHome(ctx context.Context) (string, error) {
+	env := envFromContext(ctx)
+	home, _ := env.lookupEnv("SANHO_HOME")
 	if home == "" {
-		userHome, err := os.UserHomeDir()
+		userHome, err := env.userHomeDir()
 		if err != nil {
 			return "", fmt.Errorf("resolve user home: %w", err)
 		}
@@ -193,12 +268,12 @@ func resolveHome() (string, error) {
 }
 
 // openRegistry opens the cross-workspace registry under the sanho home.
-func openRegistry() (*registry.File, error) {
-	home, err := resolveHome()
+func openRegistry(ctx context.Context) (*registry.File, error) {
+	home, err := resolveHome(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return registry.Open(home)
+	return registry.OpenWithOptions(home, envFromContext(ctx).registryOptions())
 }
 
 // cloneDir is where this workspace's private canonical clone lives.
@@ -209,16 +284,17 @@ func (w *workspace) cloneDir() string { return canonical.CloneDir(w.commonDir) }
 // for read paths and for the commit hook (the commit-hook contract: "canonical.Open, not
 // Ensure").
 func (w *workspace) openCanonical() (*canonical.Store, error) {
+	opts := w.env.canonicalOptions()
 	if w.observationGit != nil {
-		return canonical.OpenObservation(w.commonDir, w.config.DocsRepoURL, w.observationGit)
+		return canonical.OpenObservationWithOptions(w.commonDir, w.config.DocsRepoURL, w.observationGit, opts)
 	}
-	return canonical.Open(w.commonDir, w.config.DocsRepoURL)
+	return canonical.OpenWithOptions(w.commonDir, w.config.DocsRepoURL, opts)
 }
 
 // ensureCanonical opens the clone, creating and fetching it when absent.
 // Write paths use it; it requires the network on first call.
 func (w *workspace) ensureCanonical(ctx context.Context) (*canonical.Store, error) {
-	return canonical.Ensure(ctx, w.commonDir, w.config.DocsRepoURL)
+	return ensureCanonicalStore(ctx, w.commonDir, w.config.DocsRepoURL)
 }
 
 // link binds a store to this application repository.
@@ -306,10 +382,14 @@ func adaptSyncNote(note wsstate.SyncNote, ok bool, err error) (docsync.SyncNote,
 }
 
 func (s statePort) SaveSyncNote(note docsync.SyncNote) error {
+	var env Env
+	if s.ws != nil {
+		env = s.ws.env
+	}
 	return wsstate.SaveSyncNote(s.gitDir, wsstate.SyncNote{
 		PrevBase:      note.PrevBase,
 		Target:        note.Target,
-		StartedAt:     time.Now().UTC(),
+		StartedAt:     env.now().UTC(),
 		EntryHead:     note.EntryHead,
 		EntryDocsTree: note.EntryDocsTree,
 		MergedTree:    note.MergedTree,
@@ -364,7 +444,7 @@ func (a appPort) NewestDocsBase(ctx context.Context, tip string) (provenance.Bas
 }
 
 func (a appPort) MergeDocs(ctx context.Context, baseTree, oursTree, theirsTree string) (string, []string, bool, error) {
-	result, err := canonical.MergeTree(ctx, a.WorkDir(), baseTree, oursTree, theirsTree)
+	result, err := mergeCanonicalTree(ctx, a.WorkDir(), baseTree, oursTree, theirsTree)
 	if err != nil {
 		return "", nil, false, err
 	}

@@ -131,7 +131,7 @@ func runPreview(cmd *cobra.Command, opts previewOptions) error {
 		State:             ws.statePort(),
 		ActorEmail:        ws.config.ActorEmail,
 		WorkspaceID:       ws.config.WorkspaceID,
-		AllowEmptyPublish: allowEmptyPublish(),
+		AllowEmptyPublish: allowEmptyPublish(ctx),
 	}
 	result, previewErr := use.Preview(ctx, []publish.RefUpdate{{
 		LocalRef: "refs/heads/" + branch,

@@ -89,6 +89,8 @@ var (
 // scanning them would ask the catalog to contain an entry for itself.
 var catalogInfrastructure = map[string]bool{
 	"Catalog":                true,
+	"loadCatalog":            true,
+	"buildCatalog":           true,
 	"CatalogEntry":           true,
 	"ClosureScenarios":       true,
 	"sampleBaseOID":          true,
@@ -101,7 +103,7 @@ var catalogInfrastructure = map[string]bool{
 // fails the build.
 func TestEveryAdvisingMessageIsInTheCatalog(t *testing.T) {
 	cataloged := map[string]bool{}
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		cataloged[entry.Source] = true
 	}
 
@@ -130,7 +132,7 @@ func TestEveryAdvisingMessageIsInTheCatalog(t *testing.T) {
 	// And the other direction: a catalog entry must describe something
 	// that still exists, so renaming a renderer cannot leave the catalog
 	// quietly pointing at nothing.
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		if !declared[entry.Source] {
 			t.Errorf("catalog entry %q names source %q, which %s does not declare",
 				entry.ID, entry.Source, messagesFile)
@@ -142,7 +144,7 @@ func TestEveryAdvisingMessageIsInTheCatalog(t *testing.T) {
 // marking requirement: an entry whose sample quotes a command must name
 // the scenario that proves it.
 func TestCatalogEntriesAreMarkedWithAClosureScenario(t *testing.T) {
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		names := advisedSanhoCommand.MatchString(entry.Sample) ||
 			advisedGitCommand.MatchString(entry.Sample)
 
@@ -165,7 +167,7 @@ func TestCatalogEntriesAreConsistent(t *testing.T) {
 	ids := map[string]bool{}
 	scenarios := map[string]bool{}
 
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		if entry.ID == "" {
 			t.Error("a catalog entry has no ID")
 			continue
@@ -225,16 +227,16 @@ func requireCoherentPrerequisites(t *testing.T, entry CatalogEntry) {
 // suite compares its fixture table against.
 func TestClosureScenariosIsTheCatalogManifest(t *testing.T) {
 	manifest := ClosureScenarios()
-	if len(manifest) != len(Catalog) {
+	if len(manifest) != len(Catalog()) {
 		t.Fatalf("ClosureScenarios() has %d entries, want %d (one per catalog entry)",
-			len(manifest), len(Catalog))
+			len(manifest), len(Catalog()))
 	}
 	if !sort.StringsAreSorted(manifest) {
 		t.Errorf("ClosureScenarios() = %v, want it sorted", manifest)
 	}
 
-	want := make([]string, 0, len(Catalog))
-	for _, entry := range Catalog {
+	want := make([]string, 0, len(Catalog()))
+	for _, entry := range Catalog() {
 		want = append(want, entry.Scenario)
 	}
 	sort.Strings(want)

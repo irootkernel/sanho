@@ -89,11 +89,11 @@ func runState(cmd *cobra.Command, all, asJSON bool) error {
 		}
 	}
 
-	home, err := resolveHome()
+	home, err := resolveHome(ctx)
 	if err != nil {
 		return finishCommand(cmd, nil, asJSON, err)
 	}
-	state, _, err := registry.Observe(ctx, home)
+	state, _, err := registry.ObserveWithOptions(ctx, home, envFromContext(ctx).registryOptions())
 	if err != nil {
 		return finishCommand(cmd, nil, asJSON, registryError(err))
 	}

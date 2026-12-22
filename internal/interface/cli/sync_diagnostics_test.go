@@ -176,7 +176,7 @@ func TestRecoveryIDsBelongToExistingCatalogEntries(t *testing.T) {
 		"sync_continue_unverified": "sync_review_unverified_resolution",
 	}
 	seen := map[string]bool{}
-	for _, entry := range Catalog {
+	for _, entry := range Catalog() {
 		if entry.RecoveryID != want[entry.ID] {
 			t.Errorf("%s recovery=%q, want %q", entry.ID, entry.RecoveryID, want[entry.ID])
 		}

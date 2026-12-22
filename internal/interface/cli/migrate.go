@@ -28,13 +28,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/canonical"
 	"github.com/irootkernel/sanho/internal/infra/fsx"
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/registry"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 
@@ -109,7 +107,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 	if err != nil {
 		return err
 	}
-	run := gitx.New(root)
+	run := newGitRunner(ctx, root)
 	if err := loc.readGitDirs(ctx, run, true); err != nil {
 		return err
 	}
@@ -131,7 +129,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 			return nil
 		}
 	}
-	repo := appgit.New(root, config.DocsDir, run)
+	repo := newAppRepo(ctx, root, config.DocsDir, run)
 	hooks, err := detectHookConfig(ctx, repo, manageHooks)
 	if err != nil {
 		return err
@@ -145,7 +143,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 	if err != nil {
 		return err
 	}
-	docsRepoURL, err := resolveDocsRepoURL(legacy.Project, docsRepoURLFlag, config.DocsRepoURL)
+	docsRepoURL, err := resolveDocsRepoURL(ctx, legacy.Project, docsRepoURLFlag, config.DocsRepoURL)
 	if err != nil {
 		return err
 	}
@@ -155,12 +153,12 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 	// that is still recognizably v0.1 and that re-running completes.
 	// Writing it first — the previous order — made every failure produce
 	// a workspace v0.2 refused to migrate and v0.1 could no longer read.
-	site := newMigrationSite(loc, legacy.DocsDir, docsRepoURL, hooks)
-	preserved, err := preserveLegacyDaemonState()
+	site := newMigrationSite(ctx, loc, legacy.DocsDir, docsRepoURL, hooks)
+	preserved, err := preserveLegacyDaemonState(ctx)
 	if err != nil {
 		return err
 	}
-	store, err := canonical.Ensure(ctx, site.commonDir, docsRepoURL)
+	store, err := ensureCanonicalStore(ctx, site.commonDir, docsRepoURL)
 	if err != nil {
 		return err
 	}
@@ -185,7 +183,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 		return err
 	}
 
-	file, err := openRegistry()
+	file, err := openRegistry(ctx)
 	if err != nil {
 		return err
 	}
@@ -204,7 +202,7 @@ func runMigrate(cmd *cobra.Command, docsRepoURLFlag string, manageHooks bool) er
 			BaseCommit:    base.Commit,
 			BaseTree:      base.Tree,
 			ActorEmail:    legacy.ActorEmail,
-			LastUpdatedAt: time.Now().UTC(),
+			LastUpdatedAt: envFromContext(ctx).now().UTC(),
 		}
 		return nil
 	}); err != nil {
@@ -258,8 +256,8 @@ type migrationSite struct {
 // statePort is migrate's guarded state adapter.
 func (m migrationSite) statePort() statePort { return m.workspace.statePort() }
 
-func newMigrationSite(loc workspaceLocation, docsDir, docsRepoURL string, hooks appgit.HookConfig) migrationSite {
-	repo := appgit.New(loc.root, docsDir, gitx.New(loc.root)).WithHooks(hooks)
+func newMigrationSite(ctx context.Context, loc workspaceLocation, docsDir, docsRepoURL string, hooks appgit.HookConfig) migrationSite {
+	repo := newAppRepo(ctx, loc.root, docsDir, nil).WithHooks(hooks)
 	site := migrationSite{
 		commonDir: loc.commonDir,
 		gitDir:    loc.gitDir,
@@ -274,6 +272,7 @@ func newMigrationSite(loc workspaceLocation, docsDir, docsRepoURL string, hooks 
 			HookDir:     hooks.Dir,
 		},
 		repo: repo,
+		env:  envFromContext(ctx),
 	}
 	return site
 }
@@ -285,8 +284,8 @@ func migrationComplete(ctx context.Context, loc workspaceLocation, config wsstat
 	if err != nil {
 		return false, err
 	}
-	site := newMigrationSite(loc, config.DocsDir, config.DocsRepoURL, hooks)
-	if _, err := canonical.Open(site.commonDir, config.DocsRepoURL); err != nil {
+	site := newMigrationSite(ctx, loc, config.DocsDir, config.DocsRepoURL, hooks)
+	if _, err := openCanonicalStore(ctx, site.commonDir, config.DocsRepoURL, nil); err != nil {
 		return false, nil //nolint:nilerr // an absent clone means "not finished", not a failure
 	}
 	states, err := site.repo.HooksStatus(ctx)
@@ -312,7 +311,7 @@ func refuseOnLiveV1State(ctx context.Context, root string) error {
 		return errors.New(msgMigrateBlockedByTransaction)
 	}
 
-	path, err := gitx.New(root).Line(ctx, "rev-parse", "--git-path", legacyTransactionPath)
+	path, err := newGitRunner(ctx, root).Line(ctx, "rev-parse", "--git-path", legacyTransactionPath)
 	if err != nil {
 		return fmt.Errorf("resolve the v0.1 transaction directory: %w", err)
 	}
@@ -350,7 +349,7 @@ func readV1Config(root string) (v1Config, error) {
 // the daemon's state file, indexed project → docs-repo id → URL, because
 // the CLI never needed it. v0.2 has no daemon to ask, so the URL moves
 // into the workspace config here.
-func resolveDocsRepoURL(project, override, configured string) (string, error) {
+func resolveDocsRepoURL(ctx context.Context, project, override, configured string) (string, error) {
 	if override != "" {
 		return override, nil
 	}
@@ -361,7 +360,7 @@ func resolveDocsRepoURL(project, override, configured string) (string, error) {
 		return configured, nil
 	}
 
-	home, err := resolveHome()
+	home, err := resolveHome(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -475,7 +474,7 @@ func migrateBase(ctx context.Context, cmd *cobra.Command, root string, state sta
 // commitTreeInClone resolves a canonical commit's tree. The canonical
 // repository is docs-only, so its root tree is the docs tree.
 func commitTreeInClone(ctx context.Context, store *canonical.Store, commit string) (string, error) {
-	return gitx.New(store.Dir()).Line(ctx, "rev-parse", "--verify", commit+"^{tree}")
+	return newGitRunner(ctx, store.Dir()).Line(ctx, "rev-parse", "--verify", commit+"^{tree}")
 }
 
 // swapHooks removes the seven v0.1 lines and installs the six v0.2 ones.
@@ -525,8 +524,8 @@ const legacyStateBackupName = "state.json.v1.bak"
 // already v2 leaves nothing to preserve, and an existing v1 backup is
 // never overwritten (a second run sees v2 and does not reach that
 // check). Returns the backup path when a copy was made.
-func preserveLegacyDaemonState() (string, error) {
-	home, err := resolveHome()
+func preserveLegacyDaemonState(ctx context.Context) (string, error) {
+	home, err := resolveHome(ctx)
 	if err != nil {
 		return "", err
 	}
