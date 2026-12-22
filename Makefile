@@ -158,10 +158,10 @@ test-deploy-unit:
 	$(NO_NETWORK_ENV) $(GO) test $(UNIT_PACKAGES) -run '^TestDeploy' -count=1 -v -race
 
 test-int:
-	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -skip '^TestDeploy' -count=1 -v -race -timeout 20m
+	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -skip '^TestDeploy' -count=1 -v -race -timeout 10m
 
 test-deploy-int:
-	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -run '^TestDeploy' -count=1 -v -race -timeout 20m
+	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -run '^TestDeploy' -count=1 -v -race -timeout 15m
 
 # test/cli/e2e drives the built binary through real `git` processes.
 #

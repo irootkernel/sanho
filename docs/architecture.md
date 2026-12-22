@@ -57,7 +57,8 @@ worktree's conflict window cannot block another.
 
 ## Package boundaries
 
-The architecture test enforces these layers:
+The `go/ast` architecture test enforces these layers (alongside the single
+guarded base writer and keeping state machines outside the interface layer):
 
 | Layer | Responsibility |
 |---|---|
@@ -70,7 +71,13 @@ The architecture test enforces these layers:
 `usecase` must not import `infra`, and `infra` must not import `usecase`.
 `internal/interface/cli` is the only package allowed to bind both sides.
 Lifecycle commands (`init`, `clean`, `migrate`, and `doctor`) remain in the CLI
-layer because they coordinate concrete filesystem and Git effects.
+layer because they coordinate concrete filesystem and Git effects. Internal
+testability seams preserve production defaults on zero values and allow
+in-process concurrent execution under `-race`: `cli.RunWithEnv` with localized
+`verbose` state and lazy `cli.Catalog()`, shared `Env`-applying CLI
+constructors across `gitx`/`appgit`/`canonical`, `fsx.WithFlockOptions`,
+`gitx.WithBaseEnv`, `appgit.Repo.WithExecutable` / `WithMaxScanSize`, and
+`canonical.Options`.
 
 ## Provenance
 
@@ -403,8 +410,9 @@ Detailed release history and compatibility changes live in `CHANGELOG.md`.
 ## User guidance and exit codes
 
 Every user-facing next command is declared in the CLI message catalog. Unit
-tests reject uncatalogued commands, and the E2E guidance-closure suite creates
-the named state and executes each recommendation.
+tests reject uncatalogued commands, and `TestDeployGuidanceClosure` (run in
+`make test-deploy-e2e`) creates the named state and executes each
+recommendation.
 
 | Exit | Meaning |
 |---:|---|

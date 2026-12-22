@@ -1,18 +1,22 @@
 name: test
 
-# The full suite on every push and pull request (F-L10).
+# Routine `make test` runs on every branch push and pull request:
+# vet, the lint policy in .golangci.yml, docs-check, package ownership,
+# go/ast architecture checks, zero-subprocess unit tests, in-process
+# real-Git integration tests, and process-level E2E tests (skipping
+# ^TestDeploy).
 #
-# `make test` is the whole gate — vet, the lint policy in .golangci.yml,
-# the package-ownership and architecture checks, then unit, integration
-# and e2e. There is deliberately no reduced "CI subset": every one of
-# those suites drives real git against real repositories, and a green
-# build that skipped them would be a green build that proves nothing
-# about the thing sanho actually is.
+# Release tags (`v*`) and `workflow_dispatch` also run `make test-deploy`
+# for the disjoint deploy/closeout suite (`test-deploy-unit`,
+# `test-deploy-int`, and `test-deploy-e2e` including guidance closure,
+# stress loops, `test/install`, and `test/scale`).
 
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -44,8 +48,8 @@ jobs:
           make toolchain-install
           make toolchain-check FORMAT=json
 
-      # Every suite spawns real `git`, and several assert on messages git
-      # emits, so the identity and config have to be deterministic.
+      # The integration and E2E suites spawn real `git`, and several assert on
+      # messages git emits, so the identity and config have to be deterministic.
       - name: Configure git
         run: |
           git --version
@@ -55,3 +59,23 @@ jobs:
 
       - name: make test
         run: make test
+
+      - name: make test-deploy
+        if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') }}
+        run: make test-deploy
+
+      - name: Print redacted failure summaries
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          summaries=(tmp/test-failures/*/*/failure-summary.txt)
+          if (( ${#summaries[@]} == 0 )); then
+            echo "No failure summaries found under tmp/test-failures/."
+            exit 0
+          fi
+          for summary in "${summaries[@]}"; do
+            echo "=== ${summary} ==="
+            cat "${summary}"
+          done

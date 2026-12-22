@@ -387,24 +387,33 @@ make test-e2e
 make test
 ```
 
-`make test` runs all required phases. The optional scale profile is separate:
+`make test` runs the routine gate (`test-prepare` -> `test-unit` -> `test-int`
+-> `test-e2e`), skipping `^TestDeploy`. `test-unit` and `test-int` run under
+`-race` and unconditional `NO_NETWORK_ENV` (`GIT_ALLOW_PROTOCOL=file:ext`),
+with `test-int` executing `test/cli/integration` in-process via `cli.RunWithEnv`
+and no `cli-build`.
+
+The disjoint closeout and release gate runs heavy, stress, matrix, install, and
+scale coverage (`-run '^TestDeploy'`):
+
+```bash
+make test-deploy-unit
+make test-deploy-int
+make test-deploy-e2e
+make test-deploy
+```
+
+`test/scale` runs automatically inside `make test-deploy-e2e` without a skip
+guard; the focused alias remains available when needed:
 
 ```bash
 SANHO_SCALE=1 make test-scale
 ```
 
-### Closeout and release gate (planned)
-
-[EPIC-005](roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
-(`TASK-021` and `TASK-022`) separates routine `make test` (`test-prepare` ->
-`test-unit` -> `test-int` -> `test-e2e`, with unconditional external-network
-blocking on `unit` and `int`) from a disjoint closeout and release gate,
-`make test-deploy` (`test-deploy-unit` -> `test-deploy-int` ->
-`test-deploy-e2e`), which absorbs exhaustive guidance closure, multi-iteration
-concurrency stress, installation builds, and `test/scale` while keeping
-`SANHO_SCALE=1 make test-scale` as a focused alias. Until `TASK-021` introduces
-`make test-deploy` (and `TASK-022` promotes the updated release gate), continue
-using `make test` and `SANHO_SCALE=1 make test-scale`.
+Failing fixture runs preserve redacted post-mortem diagnostics under
+`tmp/test-failures/<pkg>/<test>/` (cleared at the start of `make test` and
+`make test-deploy`). Passing runs leave no files.
 
 Real hosting, SSH, filesystem, and installed-binary boundaries are checked with
-the [hands-on checklist](hands-on-testing.md) after the automatic suite passes.
+the [hands-on checklist](hands-on-testing.md) after both `make test` and
+`make test-deploy` pass.

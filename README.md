@@ -411,21 +411,33 @@ verbatim on install and on removal.
 
 ```bash
 make test
+make test-deploy
 ```
 
-`make test` runs `test-prepare`, `test-unit`, `test-int`, and `test-e2e` in that
-order. `test-prepare` covers generation, formatting, module verification, the
-docs gate, package ownership, the architecture guardrail, vet, and lint.
-Integration and e2e suites build `bin/sanho` and drive it as a black box
-against throwaway git repositories; the e2e leg includes the scenario matrix
-and the guidance-closure suite, which executes every next-step command Sanho
-prints in the exact state that prints it.
+`make test` runs the routine gate: `test-prepare`, `test-unit`, `test-int`,
+and `test-e2e` in that order (skipping `^TestDeploy`). `test-prepare` covers
+toolchain checks, generation, formatting, module verification,
+`scripts/docs-check.py`, package ownership, the `go/ast` architecture
+guardrail, vet, and lint. `test-unit` runs pure zero-subprocess packages under
+`-race` and `NO_NETWORK_ENV`. `test-int` runs real-Git adapters,
+`test/docsync`, and in-process `test/cli/integration` (`cli.RunWithEnv` with
+`TestMain` hook/`PATH`-shim re-exec) under `-race` and `NO_NETWORK_ENV`, with
+no `cli-build`. `test-e2e` builds `bin/sanho` and drives it as a black box
+against throwaway git repositories.
+
+`make test-deploy` runs the disjoint closeout and release gate:
+`test-deploy-unit`, `test-deploy-int`, and `test-deploy-e2e` (`-run '^TestDeploy'`).
+It covers boundary and stress tests, the `TestDeployGuidanceClosure` matrix,
+`test/install`, and unskipped `test/scale` (`SANHO_SCALE=1 make test-scale`
+remains a focused alias). Failing fixture runs preserve redacted diagnostics
+under `tmp/test-failures/`; passing runs leave no files.
 
 Guidance closure is enforced, not aspirational. Every message that names a next
 command lives in one catalog; a unit test parses the message file as source and
-fails the build when a message is added without a catalog entry; and the suite
-in `test/cli/e2e` reaches each advising state, asserts the message appears, then
-runs the command it names in that state and requires success.
+fails the build when a message is added without a catalog entry; and
+`TestDeployGuidanceClosure` in `test/cli/e2e` (run by `make test-deploy-e2e`)
+reaches each advising state, asserts the message appears, then runs the command
+it names in that state and requires success.
 
 Release checks that need real remotes, branch protection rules, or multiple
 machines are documented in the

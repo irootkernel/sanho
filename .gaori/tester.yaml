@@ -25,6 +25,26 @@ commands:
     tags: [full, go]
     parser: generic
     timeout_sec: 3600
+  deploy-unit:
+    command: ["make", "test-deploy-unit"]
+    tags: [deploy, go, unit]
+    parser: go-test
+    timeout_sec: 900
+  deploy-int:
+    command: ["make", "test-deploy-int"]
+    tags: [deploy, go, integration]
+    parser: go-test
+    timeout_sec: 1200
+  deploy-e2e:
+    command: ["make", "test-deploy-e2e"]
+    tags: [deploy, e2e, go]
+    parser: go-test
+    timeout_sec: 2400
+  deploy:
+    command: ["make", "test-deploy"]
+    tags: [deploy, full, go]
+    parser: generic
+    timeout_sec: 4500
 redaction:
   patterns:
     - name: credential

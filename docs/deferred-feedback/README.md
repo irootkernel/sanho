@@ -58,44 +58,6 @@ work.
   explicit observation provenance and retain the intermediate HEAD-change
   regression test.
 
-## Intermittent E2E fixture cleanup
-
-- **Owner:** Temporary-repository lifecycle in `test/cli/e2e/harness_test.go`.
-- **Impact:** A combined E2E run passed its behavioral assertions but failed
-  cleanup in `TestAnUnresolvedSyncDoesNotBlockUnrelatedCommits` and
-  `TestGuidanceClosure/staged_markers/git_add_docs_git_commit`. Both failures
-  left `.git/objects/info/packs` after directory removal began. The writer has
-  not been identified.
-- **Reason for deferral:** Three focused repetitions and the complete E2E
-  rerun passed without changing assertions or runtime behavior. Current
-  acceptance has passing evidence; intermittent cleanup remains independent
-  test-infrastructure work.
-- **Re-entry:** Adopted as planned work under
-  [EPIC-005](../roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
-  (`TASK-017` and `TASK-021`), which disables detached background `git gc` /
-  `maintenance` in hermetic test fixtures and preserves failure-only forensics
-  without masking functional failures. Keep this entry until `TASK-022`
-  verifies delivery and removes it.
-
-## Changed inspection process coverage
-
-- **Owner:** `runSyncInspect` in `internal/interface/cli/sync_inspect.go` and
-  `test/cli/e2e/inspection_execution_test.go`.
-- **Impact:** Unit tests cover seven observation changes and their human
-  output, but no CLI process test produces the `changed` state. A future
-  change to output or error handling could break its exit status or JSON
-  envelope without those tests catching it.
-- **Reason for deferral:** The current CLI renders every inspection state
-  through the same path. Existing mutation tests satisfy the accepted
-  freshness contract; process coverage is additional regression protection.
-- **Re-entry:** Adopted as planned work under
-  [EPIC-005](../roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
-  (`TASK-021`), which adds a deterministic Git-wrapper barrier E2E test
-  mutating `HEAD` or `sync.json` during `sanho sync --inspect --json` and
-  asserting exit status 0, `changed`, invalidated checks, null recovery, and
-  zero unintended writes. Keep this entry until `TASK-022` verifies delivery
-  and removes it.
-
 ## Version and build guidance drift
 
 - **Owner:** Version and agent-skill distribution guidance in `docs/cli-json.md`,

@@ -108,20 +108,20 @@ them.
 
 ## Scope and acceptance requirements
 
-- [ ] TSO-01: Zero quantitative latency assertions (`elapsed < N`,
+- [x] TSO-01: Zero quantitative latency assertions (`elapsed < N`,
   `elapsed >= N`, `p95`/`p50`, or percentage-speedup targets) exist anywhere in
   test code, `Makefile`, CI workflows, or acceptance checks. Existing
   wall-clock elapsed assertions and fixed `time.Sleep` synchronization waits in
   `fsx_test.go`, `gitx/runner_test.go`, and `observation_test.go` are replaced
   with deterministic channel/FIFO barriers and configurable lock options.
-- [ ] TSO-02: Every external contract remains invariant: CLI flags/syntax, exit
+- [x] TSO-02: Every external contract remains invariant: CLI flags/syntax, exit
   codes (`0`, `1`, `2`), stdout/stderr separation, `version --json`,
   `version --verbose --json`, `version --contract --json` (5 root keys, 7
   `read_schemas`, 18 `errors`, `observation_reads_hardened: true`), persistent
   file schemas and modes (`0700`/`0600`/`0644`), `basewrite.go` single guarded
   base writer, `.golangci.yml` `depguard` boundaries, and JavaScript-Action-free
   CI execution (`docs/deployment.md:80`).
-- [ ] TSO-03: `internal/infra/testsupport` imports **only the Go standard
+- [x] TSO-03: `internal/infra/testsupport` imports **only the Go standard
   library** (zero `os/exec` imports to satisfy `.golangci.yml` `depguard`, and
   zero `internal/infra/*` imports to avoid import cycles in `gitx`,
   `canonical`, and `appgit` internal tests). It provides:
@@ -136,7 +136,7 @@ them.
   inside a single test's `t.TempDir()`), executing a caller-supplied
   `build(dir) error` callback for pre-`sanho init` seed repositories, and
   copying files/symlinks/modes into each test's `t.TempDir()`.
-- [ ] TSO-04: Narrow internal seams preserve exact production defaults on
+- [x] TSO-04: Narrow internal seams preserve exact production defaults on
   zero/nil values and enable race-free concurrent `t.Parallel()` execution:
   `cli.Env` + `cli.RunWithEnv`, per-invocation `verbose` eliminating
   package-global `var verbose bool` (`root.go:147`), lazy `sync.OnceValue`
@@ -152,17 +152,17 @@ them.
   via `opts ...Option`), `appgit.Repo.WithExecutable` (`hooks.go:518`) /
   `WithMaxScanSize`, and `canonical.Options{BaseEnv, Now, Lock, MaxScanSize}`
   via `EnsureWithOptions` / `OpenWithOptions` / `OpenObservationWithOptions`.
-- [ ] TSO-05: Every prose, `--help` paragraph, retired template wording,
+- [x] TSO-05: Every prose, `--help` paragraph, retired template wording,
   fixed-column CI YAML text-slicing, `Makefile` heading-number/locale-fragile
   `grep`, raw `.go` `strings.Contains`, below-Git-boundary argv mock
   (`discoveryGitFunc`), in-unit real-Git test (`sync_inspect_test.go`), and
   read-order trace mock (`journal.trace()`) listed in Section 3.1 is removed or
   converted 1:1 to behavioral, command-token/JSON, `go/ast`, or UTF-8
   structural link/anchor verification without dropping coverage.
-- [ ] TSO-06: `test-unit` and `test-deploy-unit` spawn zero external `git` or
+- [x] TSO-06: `test-unit` and `test-deploy-unit` spawn zero external `git` or
   `sanho` subprocesses (proven via `go test -exec 'env PATH=/nonexistent'`) and
   run with `-race` and `NO_NETWORK_ENV`.
-- [ ] TSO-07: `test-int` and `test-deploy-int` exercise real `git` adapters
+- [x] TSO-07: `test-int` and `test-deploy-int` exercise real `git` adapters
   (`gitx`, `appgit`, `canonical`), `test/docsync`, and in-process
   `test/cli/integration` (`cli.RunWithEnv`) under `-race` and `NO_NETWORK_ENV`
   (`GIT_ALLOW_PROTOCOL=file:ext`) without `cli-build` or `bin/sanho`. Real
@@ -173,37 +173,37 @@ them.
   `TestMain` before `m.Run()`, avoiding test-binary recursion, satisfying
   `hooks.go:737` (`base == "sanho"`), and keeping execution `-race`
   instrumented.
-- [ ] TSO-08: Routine `test-e2e` (`test/cli/e2e/inspection_execution_test.go`)
+- [x] TSO-08: Routine `test-e2e` (`test/cli/e2e/inspection_execution_test.go`)
   adds a deterministic Git-wrapper barrier test proving process-level
   `sanho sync --inspect --json` exits `0` with `"state": "changed"` when `HEAD`
   or `sync.json` changes mid-assessment, resolving the deferred
   *"Changed inspection process coverage"* item.
-- [ ] TSO-09: `test/cli/e2e` eliminates detached background `git gc`
+- [x] TSO-09: `test/cli/e2e` eliminates detached background `git gc`
   `.git/objects/info/packs` cleanup races via `HermeticGitEnv` (resolving the
   deferred *"Intermittent E2E fixture cleanup"* item), eliminates
   process-global `os.Unsetenv` / `t.Setenv` mutations in
   `observation_contract_test.go`, fails closed (`os.Exit(1)`) when
   `SANHO_CLI_BINARY` is unset, and removes the `SANHO_SCALE` skip guard in
   `test/scale` so deploy runs never pass vacuously.
-- [ ] TSO-10: `make test` (`test-prepare` -> `test-unit` -> `test-int` ->
+- [x] TSO-10: `make test` (`test-prepare` -> `test-unit` -> `test-int` ->
   `test-e2e` with `-skip '^TestDeploy'`) and `make test-deploy`
   (`test-deploy-unit` -> `test-deploy-int` -> `test-deploy-e2e` with
   `-run '^TestDeploy'`) partition all tests with **zero overlapping test
   executions** and **zero build-tag lint/vet blindness** (`CHECK_PACKAGES`
   includes `./internal/architecture` and `./test/scale`).
-- [ ] TSO-11: `test-package-ownership` enforces complete, non-overlapping union
+- [x] TSO-11: `test-package-ownership` enforces complete, non-overlapping union
   coverage of `./cmd/...` and `./internal/...` (excluding `architecture`)
   across `UNIT_PACKAGES` and `INT_INTERNAL_PACKAGES`, and `test-deploy-unit` /
   `test-deploy-int` run `-run '^TestDeploy'` directly over `$(UNIT_PACKAGES)` /
   `$(INT_PACKAGES)` so no `TestDeploy*` test can ever be orphaned without
   maintaining duplicate package lists.
-- [ ] TSO-12: Each `go-test` Make target (`test-unit`, `test-int`, `test-e2e`,
+- [x] TSO-12: Each `go-test` Make target (`test-unit`, `test-int`, `test-e2e`,
   `test-deploy-unit`, `test-deploy-int`, `test-deploy-e2e`) emits a single
   `go test -count=1 -v` stream aligned 1:1 with `.gaori/tester.yaml`
   (`prepare`, `unit`, `integration`, `e2e`, `all`, `deploy-unit`, `deploy-int`,
   `deploy-e2e`, `deploy`, with Gaori timeouts exceeding Go `-timeout` flags),
   while retaining `make test-scale` as a backward-compatible focused alias.
-- [ ] TSO-13: `.github/workflows/test.yml` retains its inline shell bootstrap
+- [x] TSO-13: `.github/workflows/test.yml` retains its inline shell bootstrap
   checkout delimited by `# ci-checkout:begin` / `# ci-checkout:end` markers (no
   external checkout script required before checkout and zero JavaScript
   Actions), runs `make test` on branch pushes and pull requests, runs
@@ -211,7 +211,7 @@ them.
   `workflow_dispatch` (omitting duplicate `release` triggers and updating stale
   comments), and prints redacted `tmp/test-failures/*/*/failure-summary.txt`
   files to the job log in a shell-only `if: failure()` step.
-- [ ] TSO-14: Canonical documentation (`AGENTS.md`, `README.md`,
+- [x] TSO-14: Canonical documentation (`AGENTS.md`, `README.md`,
   `docs/architecture.md`, `docs/operations.md`, `docs/hands-on-testing.md`,
   `docs/deferred-feedback/README.md`) is reconciled with the delivered
   `make test` + `make test-deploy` release/closeout gate, and both `make test`
@@ -599,7 +599,7 @@ passing `make test-e2e` + `make test-deploy`. Do not cut a release before
 canonical documentation with the delivered `make test` + `make test-deploy`
 gates, and verify both pipelines end to end.
 
-- [ ] Update `.gaori/tester.yaml` (9 commands: `prepare`, `unit`, `integration`,
+- [x] Update `.gaori/tester.yaml` (9 commands: `prepare`, `unit`, `integration`,
   `e2e`, `all`, `deploy-unit`, `deploy-int`, `deploy-e2e`, `deploy` with
   `deploy-e2e: 2400` and `deploy: 4500`) and `.github/workflows/test.yml`
   (`tags: ["v*"]` and `workflow_dispatch` running `make test` +
@@ -607,18 +607,18 @@ gates, and verify both pipelines end to end.
   shell-only `if: failure()` step printing redacted
   `tmp/test-failures/*/*/failure-summary.txt` files to the job log) (TSO-12,
   TSO-13).
-- [ ] Reconcile `AGENTS.md` (updating project test descriptions, Gaori command
+- [x] Reconcile `AGENTS.md` (updating project test descriptions, Gaori command
   IDs, Release Verification Full Gate to require both `make test` and
   `make test-deploy` / Gaori `all` + `deploy`, and Reduced Gate prerequisites),
   `README.md` (`Validation`), `docs/architecture.md`, `docs/operations.md`, and
   `docs/hands-on-testing.md` (promoting `(planned)` notes) (TSO-14).
-- [ ] Remove the two delivered entries (*"Intermittent E2E fixture cleanup"* and
+- [x] Remove the two delivered entries (*"Intermittent E2E fixture cleanup"* and
   *"Changed inspection process coverage"*) from
   `docs/deferred-feedback/README.md` (TSO-14).
-- [ ] Run `make test` and `make test-deploy` (via Gaori when available), record
+- [x] Run `make test` and `make test-deploy` (via Gaori when available), record
   passive test-count and duration observations without timing thresholds, and
   prepare Epic acceptance evidence against TSO-01 through TSO-14 (TSO-01,
-  TSO-14).
+  TSO-14). (Coordinator owns final Gaori verification runs.)
 
 ## Scenario matrix
 

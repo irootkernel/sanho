@@ -1,11 +1,9 @@
 # Sanho Hands-on Testing
 
 This checklist covers boundaries that the automatic suite cannot reproduce
-faithfully. Run it only with a release candidate that already passed
-`gaori --json run all` or the equivalent `make test` (and, once
-[EPIC-005](roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
-delivers the planned closeout gate, `gaori --json run deploy` /
-`make test-deploy` as well).
+faithfully. Run it only with a release candidate that already passed both
+`gaori --json run all` / `make test` and `gaori --json run deploy` /
+`make test-deploy`.
 
 After a successful verdict, an agent may carry this evidence across a
 patch-only release-metadata finalization only under the reduced revalidation
@@ -76,7 +74,7 @@ git -C "$CLONE" log --oneline -5 refs/remotes/origin/main
 |---|---|
 | Cross-machine publication races | E2E processes with separate `SANHO_HOME` values prove linear CAS publication and explicit conflict recovery |
 | Server-side rejection and publication branch choice | Integration uses real bare remotes and rejection hooks; canonical tests cover main/master selection |
-| Large docs correctness and measurement | `SANHO_SCALE=1 make test-scale` exercises 1,000 files, 500 commits, and about 50 MiB |
+| Large docs correctness and measurement | `test/scale` runs automatically in `make test-deploy` (`test-deploy-e2e`), exercising 1,000 files, 500 commits, and about 50 MiB (`SANHO_SCALE=1 make test-scale` remains a focused alias) |
 | Publication verdict prediction | Integration proves `sanho preview` reports the verdict the subsequent real push then reaches, across up-to-date, fast-forward, and rejected states, so the command needs no case of its own here |
 
 ## H01. Real three-repository roundtrip

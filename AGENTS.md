@@ -93,7 +93,7 @@ improve a small change.
 - Core logic sits in `internal/{buildinfo,domain,infra,interface,usecase}`; keep new packages domain-oriented.
 - Layering is enforced by `internal/architecture`: a `usecase` package must not import `infra`, and an `infra` package must not import `usecase`. `internal/interface/cli` is the only place that sees both, so it is where adapters are bound to declared ports.
 - Docs live in `docs/`; optional source-distributed AI-agent guidance lives in `skills/`; runtime artifacts live in `data/` and `tmp/` (ignored); builds live in `bin/`.
-- Tests: co-locate package unit tests as `*_test.go`; black-box CLI behavior in `test/cli/integration`; guidance-closure and scenario suites in `test/cli/e2e`; sync/pull flow coverage in `test/docsync`; the install check in `test/install`.
+- Tests: co-locate pure unit tests as `*_test.go` in `UNIT_PACKAGES`; real-Git adapter tests in `INT_INTERNAL_PACKAGES` (`appgit`, `canonical`, `gitx`); in-process CLI integration (`cli.RunWithEnv`) in `test/cli/integration`; sync/pull flow coverage in `test/docsync`; process-level E2E and deploy guidance-closure suites in `test/cli/e2e`; install checks in `test/install`; large-repository scale coverage in `test/scale`.
 
 #### Language Policy
 
@@ -103,23 +103,26 @@ improve a small change.
 
 - `go.mod` owns the minimum Go version; `mise.toml` owns exact Go and Python execution versions and `mise.lock` locks their distributions. Run `make toolchain-install` explicitly, then `make toolchain-check`. Never use system Go or Python as a fallback. Use `./scripts/toolchain go ...` for selected Go commands and `./scripts/toolchain python /path/to/helper.py` for external documentation/release helpers. See `docs/deployment.md#project-toolchains` for upgrades. Git is required at runtime; merge paths need git 2.38+ in practice.
 - Build/install: `make cli-build` → `bin/sanho`; `make cli-install` (aliased by `make install`) installs it to Go's binary directory. `build-cli` and `install-cli` remain as compatibility aliases.
-- The complete `make test` verification runs `test-prepare`, `test-unit`, `test-int`, and `test-e2e` sequentially.
-- `test-prepare` runs generation, formatting, module verification, `docs-check`, `test-package-ownership`, `test-architecture`, vet, and lint. `test-unit` runs the unit packages with `-race`. `test-int` builds `bin/sanho`, passes it through `SANHO_CLI_BINARY`, and runs `test/cli/integration` and `test/docsync`. `test-e2e` drives the built binary through `test/cli/e2e` (the scenario matrix, process-level concurrency, and the guidance-closure suite) and runs the `go install` check in `test/install`.
-- Adding a package under `cmd/...` or `internal/...` requires adding it to `UNIT_PACKAGES` in the `Makefile`, or `test-package-ownership` fails.
-- `make docs-check` asserts that the documented file set exists and greps for retired references; keep it green.
+- The routine `make test` gate clears `tmp/test-failures/` and runs `test-prepare`, `test-unit`, `test-int`, and `test-e2e` sequentially, skipping `^TestDeploy`. The disjoint closeout/release `make test-deploy` gate clears `tmp/test-failures/` and runs `test-deploy-unit`, `test-deploy-int`, and `test-deploy-e2e` (`-run '^TestDeploy'`).
+- `test-prepare` runs `test-toolchain`, generation, formatting, module verification, `docs-check`, `test-package-ownership`, `test-architecture` (`go/ast`), vet, and lint across `CHECK_PACKAGES`.
+- `test-unit` and `test-deploy-unit` run the 13 zero-subprocess `UNIT_PACKAGES` (including `internal/infra/testsupport`) with `-race` and `NO_NETWORK_ENV` (`GIT_ALLOW_PROTOCOL=file:ext`).
+- `test-int` and `test-deploy-int` run `INT_PACKAGES` (`INT_INTERNAL_PACKAGES`: `internal/infra/appgit`, `internal/infra/canonical`, `internal/infra/gitx`; plus `test/docsync` and in-process `test/cli/integration` via `cli.RunWithEnv` and `TestMain` hook/`PATH`-shim re-exec) with `-race` and `NO_NETWORK_ENV`, with no `cli-build`.
+- `test-e2e` builds `bin/sanho`, passes it through `SANHO_CLI_BINARY`, and runs `E2E_PACKAGES` (`test/cli/e2e`). `test-deploy-e2e` builds `bin/sanho` and runs `DEPLOY_E2E_PACKAGES` (`test/cli/e2e`, `test/install`, and `test/scale`), covering `TestDeployGuidanceClosure`, multi-iteration concurrency stress, `go install`/`make cli-build`, and unskipped large-repository scale verification. `SANHO_SCALE=1 make test-scale` remains a backward-compatible focused alias.
+- Adding a package under `cmd/...` or `internal/...` requires adding it to either `UNIT_PACKAGES` or `INT_INTERNAL_PACKAGES` (never both) in the `Makefile`, or `test-package-ownership` fails.
+- `make docs-check` runs `scripts/docs_check_test.py` and `scripts/docs-check.py` (canonical file presence, relative Markdown links and anchors, UTF-8 English-only checks, retired references, and `git diff --check`); keep it green.
 
 #### Coding Style & Naming Conventions
 
 - Use standard Go formatting (`go fmt ./...` is in prep targets); exported names follow Go casing, packages stay lowercase.
 - Keep names explicit about intent and side effects; command and hook wiring in `internal/interface/cli`, flow orchestration in `internal/usecase`, pure decisions in `internal/domain`, git execution in `internal/infra/gitx`.
-- Every user-facing string that names a next command belongs in `internal/interface/cli/messages.go` and in that file's guidance catalog, not at its call site. A unit test parses the file as source and fails the build when a message advises a command without a catalog entry, and the `test/cli/e2e` closure suite then runs that command in the state the message is printed in.
+- Every user-facing string that names a next command belongs in `internal/interface/cli/messages.go` and in that file's guidance catalog, not at its call site. A unit test parses the file as source and fails the build when a message advises a command without a catalog entry, and `TestDeployGuidanceClosure` in `test/cli/e2e` (run by `make test-deploy-e2e`) then runs that command in the state the message is printed in.
 - Tests use `TestXxx`/`BenchmarkXxx` patterns; table tests for branch-heavy logic are preferred.
 
 #### Testing Guidelines
 
-- Add unit tests near new code; move cross-adapter flow cases to `test/docsync` and black-box command behavior to `test/cli/integration`.
+- Add unit tests near new code; move cross-adapter flow cases to `test/docsync` and in-process CLI integration behavior (`cli.RunWithEnv`) to `test/cli/integration`.
 - Do not mock below the git boundary. Merge, publication, base re-derivation, and marker-detection logic are tested against real `git` in temporary repositories.
-- Point `SANHO_CLI_BINARY` at a fresh build for the CLI suites; `make test-int` does this. Use an isolated `SANHO_HOME` in anything that touches the registry.
+- `test-int` runs `test/cli/integration` in-process without `bin/sanho`. Point `SANHO_CLI_BINARY` at a fresh build for the process-level suites (`test/cli/e2e`, `test/install`, and `test/scale`); `make test-e2e`, `make test-deploy-e2e`, and `make test-scale` do this. Use an isolated `SANHO_HOME` in anything that touches the registry. Failing fixture runs preserve redacted diagnostics under `tmp/test-failures/`; passing runs leave none.
 - Keep failing tests that capture expected behavior when fixing regressions; aim for coverage on new branches.
 
 ### Commit Messages
@@ -144,7 +147,7 @@ improve a small change.
 ### Project-Specific Operating Rules
 
 - Treat `.podway/procedures/aquarium-*.yaml` as this repository's authority for normal workflow evidence and routing.
-- Route long or noisy checks through the configured Gaori command IDs: `prepare`, `unit`, `integration`, `e2e`, and `all`. For a dynamically selected Go test, use `gaori --json run --parser go-test --tag go --tag unit -- ./scripts/toolchain go test <package> <test arguments>` and give narrower Make subtasks parser and phase tags matching their output.
+- Route long or noisy checks through the configured Gaori command IDs: `prepare`, `unit`, `integration`, `e2e`, `all`, `deploy-unit`, `deploy-int`, `deploy-e2e`, and `deploy`. For a dynamically selected Go test, use `gaori --json run --parser go-test --tag go --tag unit -- ./scripts/toolchain go test <package> <test arguments>` and give narrower Make subtasks parser and phase tags matching their output.
 - Mulgae reviews require explicit user authorization. Approval of a `$aquarium:task-handler` plan counts as task-scoped authorization only when that plan explicitly includes the Mulgae review.
 - A full Mulgae review uses the configured `logic`, `security`, `maintainability`, `product`, `documentation`, and `testing` roles. Its objective states the task goal, authoritative requirements, relevant invariants, expected failure boundaries, and desired validation focus.
 - Do not commit, push, release, install binaries, or operate a real remote without explicit authorization.
@@ -165,10 +168,10 @@ preserving their semantic release history. After that migration commit, the
 normalized completed sections are the byte-preserved baseline.
 
 - When the user explicitly requests a release, ask whether to use the full gate or the reduced patch-release gate before running release checks.
-- The full gate runs the configured Gaori `all` command, equivalent to `make test`. A release still requires the hands-on verdict in `docs/hands-on-testing.md`.
-- The reduced gate is available only when the candidate already passed both `make test` and the hands-on release verdict, and every later change is limited to the patch version and release metadata. Ask separately whether each prerequisite passed. The hands-on prerequisite is satisfied when H01 through H08 pass or the release owner explicitly accepts every scope-based skip, as the existing verdict defines.
-- Use the reduced gate only after two explicit affirmative answers. Run the configured Gaori commands `prepare`, `unit`, and `integration` in that order, equivalent to `make test-prepare`, `make test-unit`, and `make test-int`. Do not rerun `test-e2e` or the hands-on cases for this metadata-only finalization.
-- If either answer is negative or uncertain, or if product code or behavior changed after the recorded evidence, do not use the reduced gate. Complete the full automatic gate and any missing hands-on work instead.
+- The full gate runs both configured Gaori commands `all` and `deploy`, equivalent to `make test` and `make test-deploy`. A release still requires the hands-on verdict in `docs/hands-on-testing.md`.
+- The reduced gate is available only when the candidate already passed `make test`, `make test-deploy`, and the hands-on release verdict, and every later change is limited to the patch version and release metadata. Ask separately whether each prerequisite passed. The hands-on prerequisite is satisfied when H01 through H08 pass or the release owner explicitly accepts every scope-based skip, as the existing verdict defines.
+- Use the reduced gate only after an explicit affirmative answer for each of the three prerequisites. Run the configured Gaori commands `prepare`, `unit`, and `integration` in that order, equivalent to `make test-prepare`, `make test-unit`, and `make test-int`. Do not rerun `test-e2e`, `test-deploy`, or the hands-on cases for this metadata-only finalization.
+- If any answer is negative or uncertain, or if product code or behavior changed after the recorded evidence, do not use the reduced gate. Complete the full automatic gate and any missing hands-on work instead.
 - After either gate, build the candidate with `VERSION=vX.Y.Z make cli-build`. Require `bin/sanho version` to print exactly `sanho vX.Y.Z` and `bin/sanho version --json` to print exactly `{"name":"sanho","version":"vX.Y.Z"}` before releasing.
 - Any failed gate or version check blocks the release. Do not commit, tag, push, or create the GitHub release until the selected verification path passes.
 
