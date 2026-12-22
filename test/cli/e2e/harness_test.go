@@ -34,25 +34,131 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 // cliBinary is the built binary under test, from SANHO_CLI_BINARY.
-var cliBinary string
+var (
+	cliBinary            string
+	sharedHermeticConfig string
+
+	goldenBareTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		return runBootstrapGit(dir, "init", "--quiet", "-b", "main", "--bare")
+	})
+	goldenEmptyRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		return runBootstrapGit(dir, "init", "--quiet", "-b", "main")
+	})
+	goldenDefaultCanonicalTemplate = testsupport.NewGoldenTemplate(buildDefaultCanonicalTemplate)
+)
 
 func TestMain(m *testing.M) {
+	if os.Getenv("SANHO_INSPECTION_PARITY_FILTER_SENTINEL") != "" {
+		os.Exit(m.Run())
+	}
 	cliBinary = os.Getenv("SANHO_CLI_BINARY")
 	if cliBinary == "" {
-		// A stale or absent binary would silently test the wrong thing,
-		// so the suite refuses to guess where one might be.
-		println("SANHO_CLI_BINARY is not set; build the CLI first (make cli-build) and point SANHO_CLI_BINARY at bin/sanho")
-		os.Exit(0)
-	}
-	if _, err := os.Stat(cliBinary); err != nil {
-		println("SANHO_CLI_BINARY does not exist:", cliBinary)
+		// Fail closed so an unset SANHO_CLI_BINARY can never pass vacuously.
+		fmt.Fprintln(os.Stderr, "SANHO_CLI_BINARY is not set; build the CLI first (make cli-build) and point SANHO_CLI_BINARY at bin/sanho")
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	if _, err := os.Stat(cliBinary); err != nil {
+		fmt.Fprintf(os.Stderr, "SANHO_CLI_BINARY does not exist: %s\n", cliBinary)
+		os.Exit(1)
+	}
+
+	cfgDir, err := os.MkdirTemp("", "sanho-e2e-cfg-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create hermetic config dir: %v\n", err)
+		os.Exit(1)
+	}
+	sharedHermeticConfig, err = testsupport.HermeticGitConfig(cfgDir)
+	if err != nil {
+		_ = os.RemoveAll(cfgDir)
+		fmt.Fprintf(os.Stderr, "write hermetic gitconfig: %v\n", err)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+	_ = goldenBareTemplate.Cleanup()
+	_ = goldenEmptyRepoTemplate.Cleanup()
+	_ = goldenDefaultCanonicalTemplate.Cleanup()
+	_ = os.RemoveAll(cfgDir)
+	os.Exit(code)
+}
+
+func runBootstrapGit(dir string, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + sharedHermeticConfig,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Test Author",
+		"GIT_AUTHOR_EMAIL=" + actorEmail,
+		"GIT_COMMITTER_NAME=Test Committer",
+		"GIT_COMMITTER_EMAIL=committer@example.test",
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s in %s: %w\n%s", strings.Join(args, " "), dir, err, out)
+	}
+	return nil
+}
+
+func buildDefaultCanonicalTemplate(dir string) error {
+	seedDir, err := os.MkdirTemp("", "sanho-e2e-seed-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(seedDir) }()
+
+	if err := runBootstrapGit(dir, "init", "--quiet", "-b", "main", "--bare"); err != nil {
+		return err
+	}
+	if err := runBootstrapGit(seedDir, "init", "--quiet", "-b", "main"); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(seedDir, "api.md"), []byte("line one\nline two\n"), 0o644); err != nil {
+		return err
+	}
+	if err := runBootstrapGit(seedDir, "add", "-A"); err != nil {
+		return err
+	}
+	if err := runBootstrapGit(seedDir, "commit", "--quiet", "-m", "canonical: seed"); err != nil {
+		return err
+	}
+	return runBootstrapGit(seedDir, "push", "--quiet", dir, "main")
+}
+
+func isDefaultCanonicalDocs(files map[string]string) bool {
+	return len(files) == 1 && files["api.md"] == "line one\nline two\n"
+}
+
+type commandLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *commandLog) add(program string, args []string, res result) {
+	if l == nil {
+		return
+	}
+	line := fmt.Sprintf("[exit %d] %s %s", res.exitCode, program, strings.Join(args, " "))
+	l.mu.Lock()
+	l.lines = append(l.lines, line)
+	l.mu.Unlock()
+}
+
+func (l *commandLog) text() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
 }
 
 // projectName is the project every fixture registers. Scenarios that
@@ -82,6 +188,18 @@ type world struct {
 	// editor is the GIT_EDITOR script, so an advised `git commit` with
 	// no -m can be run verbatim.
 	editor string
+	// baseEnv is captured once on the test goroutine with HermeticGitEnv so
+	// concurrent goroutines calling env() never call t.TempDir().
+	baseEnv []string
+	// cleanAmbient strips ambient GIT_*/SANHO_*/HOME/XDG_CONFIG_HOME entries
+	// while keeping the hermetic GIT_CONFIG_NOSYSTEM/GIT_CONFIG_GLOBAL pair.
+	cleanAmbient bool
+	// extraEnv appends per-world child environment overrides.
+	extraEnv []string
+	cmdLog   *commandLog
+
+	mu         sync.Mutex
+	workspaces []*workspace
 }
 
 // newWorld seeds a canonical repository with docsFiles (nil means an
@@ -91,24 +209,50 @@ func newWorld(t *testing.T, docsFiles map[string]string) *world {
 
 	root := resolvePath(t, t.TempDir())
 	w := &world{
-		t:      t,
-		root:   root,
-		origin: filepath.Join(root, "origin.git"),
-		home:   filepath.Join(root, "sanho-home"),
-		binDir: filepath.Join(root, "bin"),
+		t:       t,
+		root:    root,
+		origin:  filepath.Join(root, "origin.git"),
+		home:    filepath.Join(root, "sanho-home"),
+		binDir:  filepath.Join(root, "bin"),
+		baseEnv: testsupport.HermeticGitEnv(t, nil),
+		cmdLog:  &commandLog{},
 	}
 	w.editor = filepath.Join(w.binDir, "sanho-e2e-editor")
 
-	for _, dir := range []string{w.origin, w.home, w.binDir} {
+	for _, dir := range []string{w.home, w.binDir} {
 		mkdirAll(t, dir)
 	}
 	w.installShims()
 
-	runGit(t, root, w.env(), "init", "--quiet", "-b", "main", "--bare", w.origin)
-	if docsFiles != nil {
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{
+		GitDir:      w.origin,
+		HookDirs:    []string{w.binDir},
+		CommandsLog: w.cmdLog.text,
+		Summary:     w.failureSummary,
+		PackageName: "test/cli/e2e/world",
+	})
+
+	switch {
+	case docsFiles == nil:
+		goldenBareTemplate.CopyTo(t, w.origin)
+	case isDefaultCanonicalDocs(docsFiles):
+		goldenDefaultCanonicalTemplate.CopyTo(t, w.origin)
+	default:
+		goldenBareTemplate.CopyTo(t, w.origin)
 		w.seedCanonical(docsFiles)
 	}
 	return w
+}
+
+func (w *world) failureSummary() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "world_root: %s\norigin: %s\nsanho_home: %s\n", w.root, w.origin, w.home)
+	w.mu.Lock()
+	for _, ws := range w.workspaces {
+		fmt.Fprintf(&b, "workspace: %s dir=%s home=%s\n", ws.name, ws.dir, ws.home)
+	}
+	w.mu.Unlock()
+	return b.String()
 }
 
 // installShims writes the two executables the fixtures rely on.
@@ -134,11 +278,29 @@ func (w *world) installShims() {
 
 // env is the environment every command in this world runs with.
 func (w *world) env() []string {
-	return append(os.Environ(),
+	env := make([]string, 0, len(w.baseEnv)+len(w.extraEnv)+10)
+	for _, entry := range w.baseEnv {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "SANHO_HOME", "PATH", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+			"GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_EDITOR", "EDITOR",
+			"GIT_TERMINAL_PROMPT", "GIT_TRACE":
+			continue
+		}
+		if w.cleanAmbient {
+			if (strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "SANHO_")) &&
+				key != "GIT_CONFIG_NOSYSTEM" && key != "GIT_CONFIG_GLOBAL" {
+				continue
+			}
+			if key == "HOME" || key == "XDG_CONFIG_HOME" {
+				continue
+			}
+		}
+		env = append(env, entry)
+	}
+	env = append(env,
 		"SANHO_HOME="+w.home,
 		"PATH="+w.binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"GIT_CONFIG_GLOBAL="+os.DevNull,
-		"GIT_CONFIG_SYSTEM="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test Author",
 		"GIT_AUTHOR_EMAIL="+actorEmail,
 		"GIT_COMMITTER_NAME=Test Committer",
@@ -151,6 +313,8 @@ func (w *world) env() []string {
 		// messages, and trace output on stderr would drown them.
 		"GIT_TRACE=0",
 	)
+	env = append(env, w.extraEnv...)
+	return env
 }
 
 // seedCanonical publishes an initial commit into the bare origin.
@@ -158,8 +322,7 @@ func (w *world) seedCanonical(files map[string]string) {
 	w.t.Helper()
 
 	seed := filepath.Join(w.root, "canonical-seed")
-	mkdirAll(w.t, seed)
-	runGit(w.t, seed, w.env(), "init", "--quiet", "-b", "main")
+	goldenEmptyRepoTemplate.CopyTo(w.t, seed)
 	for name, content := range files {
 		writeFile(w.t, filepath.Join(seed, filepath.FromSlash(name)), content)
 	}
@@ -225,7 +388,13 @@ func (w *world) canonicalPaths(rev string) []string {
 
 func (w *world) git(dir string, args ...string) result {
 	w.t.Helper()
-	return runGit(w.t, dir, w.env(), args...)
+	res := execute(w.t, dir, w.env(), "git", args...)
+	w.cmdLog.add("git", args, res)
+	if res.exitCode != 0 {
+		w.t.Fatalf("git %s in %s failed with exit %d\nstdout:\n%s\nstderr:\n%s",
+			strings.Join(args, " "), dir, res.exitCode, res.stdout, res.stderr)
+	}
+	return res
 }
 
 // --- workspaces --------------------------------------------------------
@@ -259,9 +428,8 @@ func (w *world) newWorkspace(name string) *workspace {
 		dir:        filepath.Join(w.root, name),
 		codeOrigin: filepath.Join(w.root, name+"-code.git"),
 	}
-	mkdirAll(w.t, ws.dir)
-	runGit(w.t, w.root, w.env(), "init", "--quiet", "-b", "main", "--bare", ws.codeOrigin)
-	runGit(w.t, ws.dir, w.env(), "init", "--quiet", "-b", "main")
+	goldenBareTemplate.CopyTo(w.t, ws.codeOrigin)
+	goldenEmptyRepoTemplate.CopyTo(w.t, ws.dir)
 	ws.git("remote", "add", "origin", ws.codeOrigin)
 
 	writeFile(w.t, filepath.Join(ws.dir, "README.md"), "readme for "+name+"\n")
@@ -270,6 +438,18 @@ func (w *world) newWorkspace(name string) *workspace {
 	ws.git("push", "--quiet", "-u", "origin", "main")
 
 	ws.dir = resolvePath(w.t, ws.dir)
+	w.mu.Lock()
+	first := len(w.workspaces) == 0
+	w.workspaces = append(w.workspaces, ws)
+	w.mu.Unlock()
+	if first {
+		testsupport.PreserveOnFailure(w.t, testsupport.FailureOptions{
+			WorkspaceDir: ws.dir,
+			HookDirs:     []string{w.binDir},
+			CommandsLog:  w.cmdLog.text,
+			Summary:      w.failureSummary,
+		})
+	}
 	return ws
 }
 
@@ -350,7 +530,9 @@ func (ws *workspace) basePath() string { return ws.path(".sanho_base.json") }
 // run invokes the CLI in this workspace and returns whatever it did.
 func (ws *workspace) run(args ...string) result {
 	ws.w.t.Helper()
-	return execute(ws.w.t, ws.dir, ws.env(), cliBinary, args...)
+	res := execute(ws.w.t, ws.dir, ws.env(), cliBinary, args...)
+	ws.w.cmdLog.add("sanho", args, res)
+	return res
 }
 
 // sanho invokes the CLI and fails the test on a non-zero exit.
@@ -367,13 +549,21 @@ func (ws *workspace) sanho(args ...string) result {
 // git runs git in this workspace and fails the test on a non-zero exit.
 func (ws *workspace) git(args ...string) result {
 	ws.w.t.Helper()
-	return runGit(ws.w.t, ws.dir, ws.env(), args...)
+	res := execute(ws.w.t, ws.dir, ws.env(), "git", args...)
+	ws.w.cmdLog.add("git", args, res)
+	if res.exitCode != 0 {
+		ws.w.t.Fatalf("git %s in %s failed with exit %d\nstdout:\n%s\nstderr:\n%s",
+			strings.Join(args, " "), ws.dir, res.exitCode, res.stdout, res.stderr)
+	}
+	return res
 }
 
 // gitExit runs git and returns whatever it did, including a failure.
 func (ws *workspace) gitExit(args ...string) result {
 	ws.w.t.Helper()
-	return execute(ws.w.t, ws.dir, ws.env(), "git", args...)
+	res := execute(ws.w.t, ws.dir, ws.env(), "git", args...)
+	ws.w.cmdLog.add("git", args, res)
+	return res
 }
 
 // shell runs a command line verbatim through /bin/sh. It is how the
@@ -381,7 +571,9 @@ func (ws *workspace) gitExit(args ...string) result {
 // the `&&` compounds that the guidance contract template 2 names.
 func (ws *workspace) shell(command string) result {
 	ws.w.t.Helper()
-	return execute(ws.w.t, ws.dir, ws.env(), "/bin/sh", "-c", command)
+	res := execute(ws.w.t, ws.dir, ws.env(), "/bin/sh", "-c", command)
+	ws.w.cmdLog.add("/bin/sh", []string{"-c", command}, res)
+	return res
 }
 
 // push sends the current branch to the app's own remote, which is what

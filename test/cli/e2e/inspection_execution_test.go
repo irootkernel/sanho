@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -214,6 +215,129 @@ func TestSyncInspectionCapabilityLaunchAndConfigFailures(t *testing.T) {
 			requireInspectionError(t, ws.run("sync", "--inspect", "--json"), code, reason)
 			if !reflect.DeepEqual(before, inspectionProtectedState(t, w, ws.path(".git", "objects"))) {
 				t.Fatal("unavailable or failed read changed protected state")
+			}
+		})
+	}
+}
+
+func TestInspectionChangedMidAssessmentProcess(t *testing.T) {
+	for _, mutation := range []string{"head", "sync_note"} {
+		t.Run(mutation, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, defaultCanonicalDocs())
+			ws := conflictedSync(t, w)
+			ws.commitDocs("docs: resolve", map[string]string{"api.md": "resolved\n"})
+
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			control := t.TempDir()
+			triggered := filepath.Join(control, "triggered")
+			notePath := ws.path(".git", "sanho", "sync.json")
+			baseBefore := readFile(t, ws.basePath())
+			noteBefore := readFile(t, notePath)
+			canonicalBefore := w.canonicalHead()
+			headBefore := strings.TrimSpace(ws.git("rev-parse", "HEAD").stdout)
+			registryPath := filepath.Join(w.home, "state.json")
+			registryBefore := readFile(t, registryPath)
+
+			var (
+				replacementHead string
+				mutatedNote     string
+				wrapperAction   string
+			)
+			switch mutation {
+			case "head":
+				replacementHead = strings.TrimSpace(ws.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "docs: mid-assessment advance").stdout)
+				wrapperAction = "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR " +
+					inspectionShellQuote(realGit) + " -C " + inspectionShellQuote(ws.dir) +
+					" update-ref refs/heads/main " + inspectionShellQuote(replacementHead)
+			case "sync_note":
+				mutatedNote = `{"corrupt":`
+				mutatedFile := filepath.Join(control, "mutated-sync.json")
+				writeFile(t, mutatedFile, mutatedNote)
+				wrapperAction = "mv " + inspectionShellQuote(mutatedFile) + " " + inspectionShellQuote(notePath)
+			}
+
+			// Mutate deterministically once at the read-tree boundary inside
+			// AssessCompletion, strictly after headBefore/noteBefore and before
+			// headAfter/noteAfter.
+			wrapper := "#!/bin/sh\n" +
+				"if [ ! -e " + inspectionShellQuote(triggered) + " ]; then\n" +
+				"  for arg do\n" +
+				"    if [ \"$arg\" = read-tree ]; then\n" +
+				"      : > " + inspectionShellQuote(triggered) + "\n" +
+				"      " + wrapperAction + " || exit 75\n" +
+				"      break\n" +
+				"    fi\n" +
+				"  done\n" +
+				"fi\n" +
+				"exec " + inspectionShellQuote(realGit) + " \"$@\"\n"
+			writeExecutable(t, filepath.Join(w.binDir, "git"), wrapper)
+
+			before := inspectionProtectedState(t, w, ws.path(".git", "objects"))
+			out := ws.run("sync", "--inspect", "--json")
+			after := inspectionProtectedState(t, w, ws.path(".git", "objects"))
+			requireExit(t, "changed inspection", out, 0)
+			if out.stderr != "" {
+				t.Fatalf("changed inspection wrote stderr: %q", out.stderr)
+			}
+			if !fileExists(t, triggered) {
+				t.Fatal("git-wrapper barrier did not trigger during inspection")
+			}
+
+			var report inspectionReport
+			if err := json.Unmarshal([]byte(out.stdout), &report); err != nil {
+				t.Fatalf("parse changed inspection JSON: %v\n%s", err, out.stdout)
+			}
+			if report.State != "changed" || report.Head != nil || report.Note != nil || report.Comparison != nil {
+				t.Fatalf("changed report retained stale observation fields: %+v", report)
+			}
+			wantChecks := []string{"sync_note", "markers", "docs_clean", "entry_history", "merge_tree", "non_conflict_preservation"}
+			if len(report.Checks) != len(wantChecks) {
+				t.Fatalf("changed checks len = %d, want %d: %s", len(report.Checks), len(wantChecks), out.stdout)
+			}
+			for i, check := range report.Checks {
+				if check.Name != wantChecks[i] || check.State != "not_evaluated" || check.Reason != nil || check.Paths == nil || len(check.Paths) != 0 {
+					t.Fatalf("changed check %d not invalidated: %+v", i, check)
+				}
+			}
+			if report.Continuation.Ready || report.Continuation.Reason == nil || *report.Continuation.Reason != "observation_changed" ||
+				report.Continuation.Paths == nil || len(report.Continuation.Paths) != 0 || report.Continuation.RecoveryID != nil {
+				t.Fatalf("changed continuation invalid: %+v", report.Continuation)
+			}
+
+			var allowed []string
+			switch mutation {
+			case "head":
+				allowed = []string{
+					ws.path(".git", "refs", "heads", "main"),
+					ws.path(".git", "logs", "refs", "heads", "main"),
+					ws.path(".git", "logs", "HEAD"),
+				}
+			case "sync_note":
+				allowed = []string{notePath}
+			}
+			for _, path := range allowed {
+				delete(before, path)
+				delete(after, path)
+			}
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("changed inspection mutated protected state beyond the barrier's intentional change")
+			}
+
+			requireEqual(t, "base unchanged", readFile(t, ws.basePath()), baseBefore)
+			requireEqual(t, "registry unchanged", readFile(t, registryPath), registryBefore)
+			requireEqual(t, "canonical unchanged", w.canonicalHead(), canonicalBefore)
+			headAfter := strings.TrimSpace(ws.git("rev-parse", "HEAD").stdout)
+			switch mutation {
+			case "head":
+				requireEqual(t, "HEAD moved only to barrier commit", headAfter, replacementHead)
+				requireEqual(t, "sync note unchanged", readFile(t, notePath), noteBefore)
+			case "sync_note":
+				requireEqual(t, "HEAD unchanged", headAfter, headBefore)
+				requireEqual(t, "sync note matches barrier write", readFile(t, notePath), mutatedNote)
 			}
 		})
 	}

@@ -35,11 +35,11 @@ const registryWriters = 8
 // sometimes tests anything, so it is run more than once.
 const publicationRaceIterations = 5
 
-// TestC1RegistryFlockSerializesConcurrentProcesses is the state contract's access
+// TestDeployC1RegistryFlockSerializesConcurrentProcesses is the state contract's access
 // protocol under contention: every writer either gets the lock inside
 // its budget or says so with the lock path, and the file that results is
 // the union of all of them — with its .bak sibling equally intact.
-func TestC1RegistryFlockSerializesConcurrentProcesses(t *testing.T) {
+func TestDeployC1RegistryFlockSerializesConcurrentProcesses(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 
@@ -115,7 +115,7 @@ func TestC1RegistryFlockSerializesConcurrentProcesses(t *testing.T) {
 	}
 }
 
-// TestC2TwoWorkspacesRacingToPublish is the publication contract CAS path driven by the
+// TestDeployC2TwoWorkspacesRacingToPublish is the publication contract CAS path driven by the
 // operating system rather than by a stub: two real pushes, started
 // together, into one canonical repository.
 //
@@ -123,7 +123,7 @@ func TestC1RegistryFlockSerializesConcurrentProcesses(t *testing.T) {
 // canonical must end up carrying both workspaces' docs, whichever push
 // won — and the loser must, if it was rejected at all, have been told to
 // sync and be able to.
-func TestC2TwoWorkspacesRacingToPublish(t *testing.T) {
+func TestDeployC2TwoWorkspacesRacingToPublish(t *testing.T) {
 	t.Parallel()
 
 	for iteration := 1; iteration <= publicationRaceIterations; iteration++ {

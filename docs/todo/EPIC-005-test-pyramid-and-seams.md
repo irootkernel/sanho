@@ -562,26 +562,28 @@ Verify `rm -f bin/sanho && make test-int && make test-deploy-int`.
 `"state": "changed"` inspection coverage, and separate routine `test-e2e` from
 `test-deploy-e2e` / `make test-deploy`.
 
-- [ ] Update `Makefile` `test-e2e` (`-skip '^TestDeploy'`), add
+- [x] Update `Makefile` `test-e2e` (`-skip '^TestDeploy'`), add
   `test-deploy-e2e` (`-run '^TestDeploy'`) and `test-deploy`, clear stale
   `tmp/test-failures/` at top-level `test` / `test-deploy` entry, and update
   `test-scale` as a focused alias (TSO-10, TSO-12).
-- [ ] Wire `HermeticGitEnv` (`gc.auto=0`, `gc.autoDetach=false`,
+- [x] Wire `HermeticGitEnv` (`gc.auto=0`, `gc.autoDetach=false`,
   `maintenance.auto=false`), `TestMain`-managed pre-`sanho init`
   `GoldenTemplate`, and `PreserveOnFailure` into `test/cli/e2e/harness_test.go`,
   and change empty `SANHO_CLI_BINARY` handling from `os.Exit(0)` to `os.Exit(1)`
   (TSO-03, TSO-09).
-- [ ] Replace process-global `t.Setenv` / `os.Unsetenv` in
+- [x] Replace process-global `t.Setenv` / `os.Unsetenv` in
   `test/cli/e2e/observation_contract_test.go` with per-command child
   `exec.Cmd.Env` slices and enable `t.Parallel()` (TSO-09).
-- [ ] Add a deterministic Git-wrapper barrier test in
+- [x] Add a deterministic Git-wrapper barrier test in
   `test/cli/e2e/inspection_execution_test.go` proving process-level
   `sanho sync --inspect --json` exits `0` with `"state": "changed"` when `HEAD`
   or `sync.json` mutates mid-inspection (TSO-08).
-- [ ] Keep core lifecycle, 6-hook/Husky v9, conflict/continue/inspection,
+- [x] Keep core lifecycle, 6-hook (Husky v9 coverage lives in
+  `test/cli/integration/migrate_test.go`), conflict/continue/inspection,
   cockpit observation `C01`..`C13`, single-pass conflict race, and exit-code `2`
-  boundaries in `test-e2e` (pruning pure flag/JSON sub-matrices already covered
-  in `unit`/`int`), and rename `TestGuidanceClosure`, `TestC1...`, 5x
+  boundaries in `test-e2e` (retaining `TestS11JSONSchemasAndErrorChannel` and
+  `TestTheThreeSyncModesAreMutuallyExclusive` intentionally for process-level
+  coverage), and rename `TestGuidanceClosure`, `TestC1...`, 5x
   `TestC2TwoWorkspacesRacing...`, `test/install`, and `test/scale` (removing its
   `SANHO_SCALE` skip guard) to `TestDeploy*` for `test-deploy-e2e` (TSO-09,
   TSO-10).

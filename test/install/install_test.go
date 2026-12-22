@@ -15,7 +15,7 @@ import (
 // v0.2 is daemonless (docs/architecture.md "Product boundary"): only the sanho CLI is
 // installed. The v0.1 sanhod expectation this test carried is retired
 // with the daemon itself (the package-boundary contract).
-func TestGoInstallProducesTheCLIBinary(t *testing.T) {
+func TestDeployGoInstallProducesTheCLIBinary(t *testing.T) {
 	repoRoot := repositoryRoot(t)
 	binDir := t.TempDir()
 
@@ -48,7 +48,7 @@ func TestGoInstallProducesTheCLIBinary(t *testing.T) {
 	}
 }
 
-func TestMakeCLIBuildPreservesVersionOverrides(t *testing.T) {
+func TestDeployMakeCLIBuildPreservesVersionOverrides(t *testing.T) {
 	const version = "v1.2.3"
 	const gitSHA = "0123456789abcdef0123456789abcdef01234567"
 	for _, testCase := range []struct {

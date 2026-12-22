@@ -77,11 +77,11 @@ type closureState struct {
 // closureFixture builds one scenario.
 type closureFixture func(t *testing.T, w *world) closureState
 
-// TestGuidanceClosure is the testing contract table. The manifest cross-check
+// TestDeployGuidanceClosure is the testing contract table. The manifest cross-check
 // runs first: a catalog entry with no fixture, or a fixture for a
 // scenario the catalog dropped, fails the build rather than silently
 // reducing coverage.
-func TestGuidanceClosure(t *testing.T) {
+func TestDeployGuidanceClosure(t *testing.T) {
 	t.Parallel()
 	requireFixtureForEveryScenario(t)
 

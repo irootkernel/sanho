@@ -14,19 +14,7 @@ import (
 )
 
 func TestObservationContract(t *testing.T) {
-	// These fixtures exercise the installed-command boundary with no user Git
-	// configuration or inherited workspace selection.
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "GIT_") || strings.HasPrefix(key, "SANHO_") {
-			t.Setenv(key, "")
-			if err := os.Unsetenv(key); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Parallel()
 	t.Run("C01", testObservationTargetParity)
 	t.Run("C02", testObservationTargetRefusals)
 	t.Run("C03", testObservationLinkedTarget)
@@ -35,6 +23,19 @@ func TestObservationContract(t *testing.T) {
 	t.Run("C11", testOfflineObservation)
 	t.Run("C12", testObservationErrorExits)
 	t.Run("C13", testObservationLegacyClients)
+}
+
+// newObservationWorld isolates child subprocesses from ambient user Git/Sanho
+// configuration, HOME, and XDG_CONFIG_HOME without mutating process env.
+func newObservationWorld(t *testing.T, docsFiles map[string]string) *world {
+	t.Helper()
+	w := newWorld(t, docsFiles)
+	w.cleanAmbient = true
+	w.extraEnv = []string{
+		"HOME=" + t.TempDir(),
+		"XDG_CONFIG_HOME=" + t.TempDir(),
+	}
+	return w
 }
 
 func observationObject(t *testing.T, out result) map[string]any {
@@ -72,7 +73,8 @@ func requireObservationRefusal(t *testing.T, out result, code string, asJSON boo
 }
 
 func testObservationTargetParity(t *testing.T) {
-	w := newWorld(t, defaultCanonicalDocs())
+	t.Parallel()
+	w := newObservationWorld(t, defaultCanonicalDocs())
 	ws := w.setup("app résumé")
 	alias := filepath.Join(w.root, "alias")
 	if err := os.Symlink(ws.dir, alias); err != nil {
@@ -112,7 +114,8 @@ func omitObservationAge(doc map[string]any) {
 }
 
 func testObservationTargetRefusals(t *testing.T) {
-	w := newWorld(t, defaultCanonicalDocs())
+	t.Parallel()
+	w := newObservationWorld(t, defaultCanonicalDocs())
 	ws := w.setup("managed")
 	unmanaged := w.newWorkspace("unmanaged")
 	ws.home = filepath.Join(w.root, "absent-home")
@@ -142,7 +145,8 @@ func testObservationTargetRefusals(t *testing.T) {
 }
 
 func testObservationLinkedTarget(t *testing.T) {
-	w := newWorld(t, defaultCanonicalDocs())
+	t.Parallel()
+	w := newObservationWorld(t, defaultCanonicalDocs())
 	main := w.setup("primary")
 	old := recordedBase(t, main)
 	linked := &workspace{w: w, dir: filepath.Join(w.root, "linked résumé"), name: "linked"}
@@ -185,7 +189,8 @@ func testObservationLinkedTarget(t *testing.T) {
 }
 
 func testObservationHandshake(t *testing.T) {
-	w := newWorld(t, nil)
+	t.Parallel()
+	w := newObservationWorld(t, nil)
 	w.home = filepath.Join(w.root, "absent-home")
 	version := observationObject(t, execute(t, w.root, w.env(), cliBinary, "version", "--json"))
 	out := execute(t, w.root, w.env(), cliBinary, "version", "--contract", "--json")
@@ -240,7 +245,8 @@ func testObservationHandshake(t *testing.T) {
 }
 
 func testObservationHandshakeRefusals(t *testing.T) {
-	w := newWorld(t, nil)
+	t.Parallel()
+	w := newObservationWorld(t, nil)
 	for _, args := range [][]string{{"version", "--contract"}, {"version", "--contract", "--json=false"}} {
 		out := execute(t, w.root, w.env(), cliBinary, args...)
 		requireObservationRefusal(t, out, "invalid_arguments", false)
@@ -256,8 +262,10 @@ func testObservationHandshakeRefusals(t *testing.T) {
 }
 
 func testOfflineObservation(t *testing.T) {
+	t.Parallel()
 	t.Run("published", func(t *testing.T) {
-		w := newWorld(t, defaultCanonicalDocs())
+		t.Parallel()
+		w := newObservationWorld(t, defaultCanonicalDocs())
 		ws := w.setup("published")
 		ws.commitDocs("docs: publish API", map[string]string{"api.md": "published contents\n"})
 		requireExit(t, "fixture publication", ws.push(), 0)
@@ -329,8 +337,9 @@ func testOfflineObservation(t *testing.T) {
 
 	for _, command := range []string{"status", "preview"} {
 		t.Run("diverged/"+command, func(t *testing.T) {
+			t.Parallel()
 			const middle = "first context\nsecond context\nthird context\nfourth context\n"
-			w := newWorld(t, map[string]string{"api.md": "base start\n" + middle + "base end\n"})
+			w := newObservationWorld(t, map[string]string{"api.md": "base start\n" + middle + "base end\n"})
 			ws := w.setup("diverged")
 			ws.commitDocs("docs: change beginning", map[string]string{"api.md": "local start\n" + middle + "base end\n"})
 			head := w.advanceCanonical(map[string]string{"api.md": "base start\n" + middle + "upstream end\n"}, "docs: change ending")
@@ -473,7 +482,8 @@ func (probe observationGitProbe) read(t *testing.T, args ...string) map[string]a
 }
 
 func testObservationErrorExits(t *testing.T) {
-	w := newWorld(t, defaultCanonicalDocs())
+	t.Parallel()
+	w := newObservationWorld(t, defaultCanonicalDocs())
 	ws := w.setup("errors")
 	requireObservationRefusal(t, ws.run("show", "refs/heads/missing", "--json"), "unknown_target", true)
 	writeFile(t, ws.basePath(), "invalid JSON\n")
@@ -504,7 +514,8 @@ func testObservationErrorExits(t *testing.T) {
 }
 
 func testObservationLegacyClients(t *testing.T) {
-	w := newWorld(t, defaultCanonicalDocs())
+	t.Parallel()
+	w := newObservationWorld(t, defaultCanonicalDocs())
 	ws := w.setup("legacy-client")
 	plain := ws.sanho("status")
 	requireEqual(t, "plain status stderr", plain.stderr, "")

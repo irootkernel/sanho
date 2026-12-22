@@ -64,16 +64,24 @@ INT_PACKAGES := $(INT_INTERNAL_PACKAGES) \
 	./test/docsync \
 	./test/cli/integration
 
+E2E_PACKAGES := \
+	./test/cli/e2e
+
+DEPLOY_E2E_PACKAGES := \
+	./test/cli/e2e \
+	./test/install \
+	./test/scale
+
 CHECK_PACKAGES := \
 	./internal/architecture \
 	$(UNIT_PACKAGES) \
 	$(INT_PACKAGES) \
-	./test/cli/e2e ./test/install ./test/scale
+	$(DEPLOY_E2E_PACKAGES)
 
 .PHONY: \
 	cli-build cli-install install docs-check test-package-ownership test-architecture \
-	test test-prepare \
-	test-unit test-deploy-unit test-int test-deploy-int test-e2e test-scale \
+	test test-deploy test-prepare \
+	test-unit test-deploy-unit test-int test-deploy-int test-e2e test-deploy-e2e test-scale \
 	build-cli install-cli
 
 # ---- CLI ----
@@ -94,10 +102,17 @@ install: cli-install
 # ---- Tests ----
 
 test:
+	@rm -rf tmp/test-failures
 	$(MAKE) test-prepare
 	$(MAKE) test-unit
 	$(MAKE) test-int
 	$(MAKE) test-e2e
+
+test-deploy:
+	@rm -rf tmp/test-failures
+	$(MAKE) test-deploy-unit
+	$(MAKE) test-deploy-int
+	$(MAKE) test-deploy-e2e
 
 test-prepare:
 	$(MAKE) test-toolchain
@@ -148,26 +163,30 @@ test-int:
 test-deploy-int:
 	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -run '^TestDeploy' -count=1 -v -race -timeout 20m
 
-# test/cli/e2e is the v0.2 scenario suite restored by P5: the guidance
-# guidance-closure table, the scenario matrix, and process-level concurrency.
+# test/cli/e2e drives the built binary through real `git` processes.
 #
 # It runs WITHOUT -race, deliberately. Every assertion here is about
 # separate `sanho` and `git` *processes*, so the detector would only
 # instrument the test harness that spawns them — buying nothing while
-# roughly halving throughput. The in-process suites carry -race: test-unit,
-# test/cli/integration, and test/docsync.
+# roughly halving throughput. The in-process suites carry -race: test-unit
+# and test-int.
+#
+# Routine checks skip ^TestDeploy; closeout/release runs execute those
+# (plus test/install and test/scale) through test-deploy-e2e.
 test-e2e: cli-build
-	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/cli/e2e -count=1 -v -timeout 20m
-	$(GO) test ./test/install -count=1
+	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test $(E2E_PACKAGES) -skip '^TestDeploy' -count=1 -v -timeout 20m
 
-# Opt-in correctness profile for the large-repository boundary. It is kept
-# out of `make test`: timings are evidence, not a release latency threshold.
+test-deploy-e2e: cli-build
+	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test $(DEPLOY_E2E_PACKAGES) -run '^TestDeploy' -count=1 -v -timeout 30m
+
+# Backward-compatible focused alias for the large-repository boundary.
+# Deploy runs execute ./test/scale directly via test-deploy-e2e without this guard.
 test-scale: cli-build
 	@if [[ "$${SANHO_SCALE:-}" != "1" ]]; then \
 		echo "Error: test-scale requires SANHO_SCALE=1."; \
 		exit 2; \
 	fi
-	SANHO_SCALE=1 SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/scale -count=1 -v -timeout 30m
+	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/scale -run '^TestDeploy' -count=1 -v -timeout 30m
 
 # Compatibility aliases for the previous target names.
 build-cli: cli-build

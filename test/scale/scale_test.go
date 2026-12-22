@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 const (
@@ -16,23 +18,19 @@ const (
 	scaleCommitCount = 500
 )
 
-func TestLargeRepositoryRoundTrip(t *testing.T) {
-	if os.Getenv("SANHO_SCALE") != "1" {
-		t.Skip("set SANHO_SCALE=1 and run make test-scale")
-	}
+func TestDeployScaleLargeRepositoryRoundTrip(t *testing.T) {
 	binary := os.Getenv("SANHO_CLI_BINARY")
 	if binary == "" || !filepath.IsAbs(binary) {
 		t.Fatal("SANHO_CLI_BINARY must name the absolute checkout-built binary")
 	}
 
 	root := t.TempDir()
-	env := testEnv()
+	env := testEnv(t)
 	canonical := filepath.Join(root, "canonical.git")
 	seed := filepath.Join(root, "canonical-seed")
 	mustMkdir(t, seed)
 	run(t, root, env, "git", "init", "--quiet", "-b", "main", "--bare", canonical)
 	run(t, seed, env, "git", "init", "--quiet", "-b", "main")
-	run(t, seed, env, "git", "config", "gc.auto", "0")
 
 	payload := strings.Repeat("0123456789abcdef", 3280)
 	for i := 0; i < scaleFileCount-1; i++ {
@@ -51,8 +49,8 @@ func TestLargeRepositoryRoundTrip(t *testing.T) {
 	run(t, seed, env, "git", "push", "--quiet", canonical, "main")
 	t.Logf("seed push: %s", time.Since(seedStart))
 
-	alpha := newApp(t, root, "alpha", canonical, binary)
-	bravo := newApp(t, root, "bravo", canonical, binary)
+	alpha := newApp(t, root, "alpha", canonical, binary, env)
+	bravo := newApp(t, root, "bravo", canonical, binary, env)
 	t.Logf("sanho init alpha: %s", alpha.initDuration)
 	t.Logf("sanho init bravo: %s", bravo.initDuration)
 
@@ -96,14 +94,14 @@ type scaleApp struct {
 	initDuration time.Duration
 }
 
-func newApp(t *testing.T, root, name, canonical, binary string) *scaleApp {
+func newApp(t *testing.T, root, name, canonical, binary string, baseEnv []string) *scaleApp {
 	t.Helper()
 	dir := filepath.Join(root, name)
 	codeOrigin := filepath.Join(root, name+"-code.git")
 	home := filepath.Join(root, name+"-sanho-home")
 	mustMkdir(t, dir)
 	mustMkdir(t, home)
-	env := append(testEnv(), "SANHO_HOME="+home)
+	env := append(append([]string(nil), baseEnv...), "SANHO_HOME="+home)
 	run(t, root, env, "git", "init", "--quiet", "-b", "main", "--bare", codeOrigin)
 	run(t, dir, env, "git", "init", "--quiet", "-b", "main")
 	run(t, dir, env, "git", "remote", "add", "origin", codeOrigin)
@@ -122,15 +120,13 @@ func newApp(t *testing.T, root, name, canonical, binary string) *scaleApp {
 	return &scaleApp{name: name, dir: dir, env: env, initDuration: duration}
 }
 
-func testEnv() []string {
-	return append(os.Environ(),
-		"GIT_CONFIG_GLOBAL="+os.DevNull,
-		"GIT_CONFIG_SYSTEM="+os.DevNull,
+func testEnv(t *testing.T) []string {
+	t.Helper()
+	return append(testsupport.HermeticGitEnv(t, nil),
 		"GIT_AUTHOR_NAME=Scale Author",
 		"GIT_AUTHOR_EMAIL=scale@example.test",
 		"GIT_COMMITTER_NAME=Scale Committer",
 		"GIT_COMMITTER_EMAIL=scale@example.test",
-		"GIT_TERMINAL_PROMPT=0",
 	)
 }
 
