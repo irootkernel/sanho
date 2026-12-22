@@ -29,6 +29,7 @@ var (
 )
 
 func TestBase_Valid(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		base provenance.Base
@@ -68,6 +69,7 @@ func TestBase_Valid(t *testing.T) {
 }
 
 func TestBase_Trailers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		base provenance.Base
@@ -101,6 +103,7 @@ func TestBase_Trailers(t *testing.T) {
 }
 
 func TestShouldStamp(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   provenance.StampInputs
@@ -178,6 +181,7 @@ func TestShouldStamp(t *testing.T) {
 }
 
 func TestSelectBase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name        string
 		newestFirst []provenance.CommitTrailers

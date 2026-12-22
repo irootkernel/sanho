@@ -19,6 +19,7 @@ const (
 )
 
 func TestDecide(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   publish.Inputs
@@ -147,6 +148,7 @@ func TestDecide(t *testing.T) {
 // asserts every combination lands in exactly one of the four known
 // cases: Decide is specified as a total function (the publication contract).
 func TestDecideIsTotal(t *testing.T) {
+	t.Parallel()
 	trees := []string{treeHead, treeTip}
 	baseCommits := []string{oidHead, oidBase, ""}
 	known := []bool{true, false}
@@ -188,6 +190,7 @@ func TestDecideIsTotal(t *testing.T) {
 }
 
 func TestCaseString(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   publish.Case
 		want string
@@ -206,6 +209,7 @@ func TestCaseString(t *testing.T) {
 }
 
 func TestCommitMetaSubject(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		meta publish.CommitMeta
@@ -238,6 +242,7 @@ func TestCommitMetaSubject(t *testing.T) {
 }
 
 func TestCommitMetaMessage(t *testing.T) {
+	t.Parallel()
 	meta := publish.CommitMeta{
 		RepoName:    "sanho",
 		Branch:      "main",
@@ -259,6 +264,7 @@ func TestCommitMetaMessage(t *testing.T) {
 }
 
 func TestCommitMetaMessageOmitsEmptyCommitsSection(t *testing.T) {
+	t.Parallel()
 	meta := publish.CommitMeta{
 		RepoName:    "sanho",
 		Branch:      "main",
@@ -277,6 +283,7 @@ func TestCommitMetaMessageOmitsEmptyCommitsSection(t *testing.T) {
 }
 
 func TestCommitMetaMessageStartsWithSubjectAndBlankLine(t *testing.T) {
+	t.Parallel()
 	meta := publish.CommitMeta{RepoName: "r", Branch: "b", WorkspaceID: "w", TipOID: oidHead}
 	lines := strings.Split(meta.Message(), "\n")
 	if len(lines) < 3 {
@@ -295,6 +302,7 @@ func TestCommitMetaMessageStartsWithSubjectAndBlankLine(t *testing.T) {
 // own tokens rather than rewriting the writer — so this is what fails the
 // build if either side drifts.
 func TestParseCommitMetaRoundTrip(t *testing.T) {
+	t.Parallel()
 	metas := []publish.CommitMeta{
 		{RepoName: "sanho", Branch: "main", WorkspaceID: "sanho:/home/u/sanho", TipOID: oidHead,
 			Subjects: []string{"docs: add api guide", "docs: fix typo"}},
@@ -325,6 +333,7 @@ func TestParseCommitMetaRoundTrip(t *testing.T) {
 // TestParseCommitMetaAcceptsGitNormalization covers the message as git
 // hands it back rather than as Message built it.
 func TestParseCommitMetaAcceptsGitNormalization(t *testing.T) {
+	t.Parallel()
 	meta := publish.CommitMeta{RepoName: "r", Branch: "b", WorkspaceID: "w", TipOID: oidHead,
 		Subjects: []string{"docs: one"}}
 
@@ -348,6 +357,7 @@ func TestParseCommitMetaAcceptsGitNormalization(t *testing.T) {
 // the docs repository, and a half-decoded source line would assert
 // provenance nothing proved.
 func TestParseCommitMetaRejectsForeignMessages(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		message string

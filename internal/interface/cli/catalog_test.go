@@ -102,6 +102,7 @@ var catalogInfrastructure = map[string]bool{
 // adding a message that names a next command, without a catalog entry,
 // fails the build.
 func TestEveryAdvisingMessageIsInTheCatalog(t *testing.T) {
+	t.Parallel()
 	cataloged := map[string]bool{}
 	for _, entry := range Catalog() {
 		cataloged[entry.Source] = true
@@ -144,6 +145,7 @@ func TestEveryAdvisingMessageIsInTheCatalog(t *testing.T) {
 // marking requirement: an entry whose sample quotes a command must name
 // the scenario that proves it.
 func TestCatalogEntriesAreMarkedWithAClosureScenario(t *testing.T) {
+	t.Parallel()
 	for _, entry := range Catalog() {
 		names := advisedSanhoCommand.MatchString(entry.Sample) ||
 			advisedGitCommand.MatchString(entry.Sample)
@@ -164,6 +166,7 @@ func TestCatalogEntriesAreMarkedWithAClosureScenario(t *testing.T) {
 // relies on: unique identities, and a Match that really is a substring
 // of the rendering it claims to describe.
 func TestCatalogEntriesAreConsistent(t *testing.T) {
+	t.Parallel()
 	ids := map[string]bool{}
 	scenarios := map[string]bool{}
 
@@ -226,6 +229,7 @@ func requireCoherentPrerequisites(t *testing.T, entry CatalogEntry) {
 // TestClosureScenariosIsTheCatalogManifest pins the manifest the e2e
 // suite compares its fixture table against.
 func TestClosureScenariosIsTheCatalogManifest(t *testing.T) {
+	t.Parallel()
 	manifest := ClosureScenarios()
 	if len(manifest) != len(Catalog()) {
 		t.Fatalf("ClosureScenarios() has %d entries, want %d (one per catalog entry)",
@@ -407,6 +411,7 @@ var allowedNonASCII = map[rune]bool{'—': true, '→': true}
 // declaration in the package instead, so a message in a file nobody
 // thought about is covered the moment it is written.
 func TestUserFacingStringsAreEnglishASCII(t *testing.T) {
+	t.Parallel()
 	for _, path := range append([]string{messagesFile}, guidanceScanFiles(t)...) {
 		if !strings.HasPrefix(path, ".") && !strings.HasSuffix(filepath.Dir(path), "cli") {
 			// Only this package's own output is in scope; the use-case

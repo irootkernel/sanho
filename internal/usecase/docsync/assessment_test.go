@@ -12,6 +12,7 @@ type completionReads struct{ CompletionReader }
 type noteReads struct{ SyncNoteReader }
 
 func TestAssessmentOrderedBlockers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		arrange func(*fixture)
@@ -61,6 +62,7 @@ func TestAssessmentOrderedBlockers(t *testing.T) {
 }
 
 func TestAssessmentPreservesLiteralEvidenceAndLegacyHistory(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	f.state.note.EntryHead = ""
@@ -94,6 +96,7 @@ type failedCompletionReader struct {
 func (r failedCompletionReader) DocsClean(context.Context) (bool, error) { return false, r.cleanErr }
 
 func TestAssessmentDoesNotConvertReadErrorsOrRunLaterReads(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	failure := errors.New("reader unavailable")
@@ -110,6 +113,7 @@ func TestAssessmentDoesNotConvertReadErrorsOrRunLaterReads(t *testing.T) {
 }
 
 func TestAssessmentAncestryFailureRemainsAnOperationalError(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	f.state.note.MergedTree = ""
@@ -133,6 +137,7 @@ type failClearState struct {
 func (s failClearState) ClearSyncNote() error { return s.cause }
 
 func TestContinueClearFailurePreservesNoteAndBase(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	before := f.state.base

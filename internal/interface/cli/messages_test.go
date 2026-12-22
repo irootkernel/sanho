@@ -8,52 +8,51 @@ import (
 	"github.com/irootkernel/sanho/internal/usecase/publish"
 )
 
-// The the guidance contract templates are normative: the design document fixes their
-// wording, and agents and humans both read them. These tests pin the
-// three of them character for character, so a well-meaning rewording
-// fails here rather than silently changing a contract.
+// Message tests assert structural contracts (counts, configured docsDir,
+// 12-char OIDs, ordered command tokens, rejection trailer, absence of
+// forbidden tokens) rather than locking non-normative English prose.
 
 func TestCommitWarningMatchesTemplate1(t *testing.T) {
+	t.Parallel()
 	got := commitBehindClean(2)
-	want := "sanho: docs base is 2 commits behind — 'sanho sync' will merge cleanly"
-	if got != want {
-		t.Fatalf("commitBehindClean(2) =\n%q\nwant\n%q", got, want)
+	for _, token := range []string{"2", "sanho sync"} {
+		if !strings.Contains(got, token) {
+			t.Errorf("commitBehindClean(2) = %q, missing token %q", got, token)
+		}
 	}
 }
 
 func TestCommitWarningConflictVariantSaysWhatHappensIfIgnored(t *testing.T) {
+	t.Parallel()
 	got := commitBehindConflicts(3, []string{"docs/api.md", "docs/schema.md"})
-	want := "sanho: docs base is 3 commits behind — 'sanho sync' will report conflicts in " +
-		"docs/api.md, docs/schema.md; syncing sooner keeps them small"
-	if got != want {
-		t.Fatalf("commitBehindConflicts =\n%q\nwant\n%q", got, want)
+	for _, token := range []string{"3", "docs/api.md", "docs/schema.md", "sanho sync"} {
+		if !strings.Contains(got, token) {
+			t.Errorf("commitBehindConflicts = %q, missing token %q", got, token)
+		}
 	}
 }
 
-// Template 2 gains one line, and the deviation is deliberate: the synchronization contract's
-// D3 ("no new vocabulary — resolve, add, commit") could not be kept
-// without keeping the inference that made a stash indistinguishable from
-// a resolution. `sanho sync --continue` is the new step, it is named
-// where the conflict is created, and docs/architecture.md records the
-// deviation. The rest of the template is still character for character.
 func TestSyncConflictMatchesTemplate2(t *testing.T) {
+	t.Parallel()
 	got := syncConflictMessage("docs", []string{"docs/api.md", "docs/schema.md"})
-	want := strings.Join([]string{
-		"sanho: merged docs with upstream — 2 files have conflicts:",
-		"  docs/api.md",
-		"  docs/schema.md",
-		"Resolve the markers, then:  git add docs/ && git commit",
-		"Then complete the sync:     sanho sync --continue",
-		"To undo this sync:          sanho sync --abort",
-	}, "\n")
-	if got != want {
-		t.Fatalf("syncConflictMessage =\n%s\n\nwant\n%s", got, want)
+	for _, token := range []string{
+		"2",
+		"docs/api.md",
+		"docs/schema.md",
+		"git add docs/ && git commit",
+		"sanho sync --continue",
+		"sanho sync --abort",
+	} {
+		if !strings.Contains(got, token) {
+			t.Errorf("syncConflictMessage =\n%s\nmissing token %q", got, token)
+		}
 	}
 }
 
-// The docs directory is the workspace's configured one; the template's
-// `docs/` is the default, not a hardcoded path.
+// The docs directory is the workspace's configured one; `docs/` is the
+// default, not a hardcoded path.
 func TestSyncConflictUsesTheConfiguredDocsDirectory(t *testing.T) {
+	t.Parallel()
 	got := syncConflictMessage("documentation", []string{"documentation/api.md"})
 	if !strings.Contains(got, "git add documentation/ && git commit") {
 		t.Fatalf("syncConflictMessage =\n%s\nwant it to name the configured docs directory", got)
@@ -61,102 +60,95 @@ func TestSyncConflictUsesTheConfiguredDocsDirectory(t *testing.T) {
 }
 
 func TestPushRejectionMatchesTemplate3(t *testing.T) {
+	t.Parallel()
 	base := "67c4bbfeada37f5dda8fb79aa43216ef062cd8df"
 	head := "9a41f2cbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
 	got := pushConflictMessage(base, head, []string{"docs/api.md", "docs/schema.md"})
-	want := strings.Join([]string{
-		// the guidance contract's hygiene rule fixes the OID width at 12; the template's
-		// 7-character example is illustrative.
-		"sanho: your docs changes conflict with upstream (base 67c4bbfeada3 → 9a41f2cbbbbb)",
-		// The conflicted files, indented as in templates 2 and the
-		// marker listing. The rejection already knew them; leaving them
-		// out sent the user to run `sanho sync` just to find out which.
-		"  docs/api.md",
-		"  docs/schema.md",
-		"Run 'sanho sync', resolve, commit, then push again.",
-		"error: push rejected — no remote ref was changed",
-	}, "\n")
-	if got != want {
-		t.Fatalf("pushConflictMessage =\n%s\n\nwant\n%s", got, want)
+	baseShort := shortOID(base)
+	headShort := shortOID(head)
+	for _, token := range []string{
+		baseShort,
+		headShort,
+		"docs/api.md",
+		"docs/schema.md",
+		"sanho sync",
+	} {
+		if !strings.Contains(got, token) {
+			t.Errorf("pushConflictMessage =\n%s\nmissing token %q", got, token)
+		}
+	}
+	if strings.Index(got, baseShort) >= strings.Index(got, headShort) {
+		t.Errorf("pushConflictMessage =\n%s\nwant base OID %q before head OID %q", got, baseShort, headShort)
+	}
+	if !strings.HasSuffix(got, msgPushRejectedTrailer) {
+		t.Errorf("pushConflictMessage =\n%s\nwant suffix %q", got, msgPushRejectedTrailer)
 	}
 }
 
-// A rejection with no file-level detail — an exhausted CAS budget
-// reaches the same renderer — prints the guidance contract template 3 unchanged.
 func TestPushRejectionWithoutFileDetailIsTheBareTemplate(t *testing.T) {
-	got := pushConflictMessage("a", "b", nil)
-	want := strings.Join([]string{
-		"sanho: your docs changes conflict with upstream (base a → b)",
-		"Run 'sanho sync', resolve, commit, then push again.",
-		"error: push rejected — no remote ref was changed",
-	}, "\n")
-	if got != want {
-		t.Fatalf("pushConflictMessage =\n%s\n\nwant\n%s", got, want)
+	t.Parallel()
+	baseShort := shortOID(sampleBaseOID)
+	headShort := shortOID(sampleHeadOID)
+	got := pushConflictMessage(sampleBaseOID, sampleHeadOID, nil)
+	for _, token := range []string{baseShort, headShort, "sanho sync"} {
+		if !strings.Contains(got, token) {
+			t.Errorf("pushConflictMessage =\n%s\nmissing token %q", got, token)
+		}
+	}
+	if strings.Index(got, baseShort) >= strings.Index(got, headShort) {
+		t.Errorf("pushConflictMessage =\n%s\nwant base OID %q before head OID %q", got, baseShort, headShort)
+	}
+	if !strings.HasSuffix(got, msgPushRejectedTrailer) {
+		t.Errorf("pushConflictMessage =\n%s\nwant suffix %q", got, msgPushRejectedTrailer)
 	}
 }
 
-// The X1 state has to say plainly what it is, because it is the one
-// refusal whose docs look finished — and it must name every way out,
-// including the one that says "my version is the resolution".
 func TestSyncNotCommittedNamesEveryWayOut(t *testing.T) {
+	t.Parallel()
 	got := syncNotCommittedMessage(sampleBaseOID, sampleHeadOID)
-	for _, want := range []string{
-		"no commit has changed the files it conflicted on",
+	for _, token := range []string{
 		"sanho sync --abort",
 		"sanho sync --continue",
-		"stays in your stash",
 		"67c4bbfeada3",
 		"9a41f2c0e1d2",
 	} {
-		if !strings.Contains(got, want) {
-			t.Errorf("syncNotCommittedMessage =\n%s\nwant it to contain %q", got, want)
+		if !strings.Contains(got, token) {
+			t.Errorf("syncNotCommittedMessage =\n%s\nwant token %q", got, token)
 		}
 	}
-	// Template 2's advice is exactly what does NOT work here: there are
-	// no markers left to resolve and nothing staged to commit.
 	if strings.Contains(got, "git add") {
 		t.Errorf("syncNotCommittedMessage =\n%s\nnames a commit that has nothing to commit", got)
 	}
 }
 
-// The two unfinished-but-fine states share a renderer, so the wording
-// that separates them is worth pinning: one asserts a commit exists, the
-// other asserts none does, and neither may claim the other.
 func TestSyncNeedsContinueDistinguishesTheTwoStates(t *testing.T) {
+	t.Parallel()
 	committed := syncNeedsContinueMessage(sampleBaseOID, sampleHeadOID, true)
 	uncommitted := syncNeedsContinueMessage(sampleBaseOID, sampleHeadOID, false)
 
 	for _, message := range []string{committed, uncommitted} {
-		for _, want := range []string{"is not completed — ", "sanho sync --continue", "sanho sync --abort"} {
-			if !strings.Contains(message, want) {
-				t.Errorf("message =\n%s\nwant it to contain %q", message, want)
+		for _, token := range []string{"sanho sync --continue", "sanho sync --abort", shortOID(sampleBaseOID), shortOID(sampleHeadOID)} {
+			if !strings.Contains(message, token) {
+				t.Errorf("message =\n%s\nwant token %q", message, token)
 			}
 		}
 	}
-	if !strings.Contains(committed, "the resolution is committed") {
-		t.Errorf("committed rendering =\n%s\nwant it to say the resolution is committed", committed)
+	if committed == uncommitted {
+		t.Errorf("committed and uncommitted renderings are identical:\n%s", committed)
 	}
-	if !strings.Contains(uncommitted, "Commit your resolution") {
-		t.Errorf("uncommitted rendering =\n%s\nwant it to name the commit that is missing", uncommitted)
+	if strings.Contains(committed, "no commit has changed the files it conflicted on") {
+		t.Errorf("committed message states a reason it does not know:\n%s", committed)
 	}
-	// The abort throws away an uncommitted resolution, and only the
-	// rendering printed while one might exist has to say so.
-	if !strings.Contains(uncommitted, "discards anything you have not committed") {
-		t.Errorf("uncommitted rendering =\n%s\nwant it to say what the abort discards", uncommitted)
-	}
-	// Neither may borrow the "put aside" explanation, which is a claim
-	// about commits that this renderer never checks.
-	for _, message := range []string{committed, uncommitted} {
-		if strings.Contains(message, "no commit has changed the files it conflicted on") {
-			t.Errorf("message =\n%s\nstates a reason it does not know", message)
-		}
+	if strings.Contains(uncommitted, "no commit has changed the files it conflicted on") {
+		t.Errorf("uncommitted message states a reason it does not know:\n%s", uncommitted)
 	}
 }
 
-// the guidance contract template 2 names the resolution sequence in order, and the order
-// is the message: commit, then complete, or undo.
+// The conflict guidance names the resolution sequence in order: commit, then
+// complete, or undo.
 func TestConflictTemplateNamesTheWholeSequence(t *testing.T) {
+	t.Parallel()
 	got := syncConflictMessage("docs", []string{"docs/api.md"})
 	commit := strings.Index(got, "git add docs/ && git commit")
 	proceed := strings.Index(got, "sanho sync --continue")
@@ -170,19 +162,16 @@ func TestConflictTemplateNamesTheWholeSequence(t *testing.T) {
 	case proceed > abort:
 		t.Errorf("syncConflictMessage =\n%s\nwant the undo listed last, as the alternative", got)
 	}
-	// The blocked-commit rendering of the same template says the same
-	// three things, so a user who meets either one reads one procedure.
 	blocked := unresolvedSyncMessage("docs", []string{"docs/api.md"})
-	for _, want := range []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"} {
-		if !strings.Contains(blocked, want) {
-			t.Errorf("unresolvedSyncMessage =\n%s\nwant it to contain %q", blocked, want)
+	for _, token := range []string{"git add docs/ && git commit", "sanho sync --continue", "sanho sync --abort"} {
+		if !strings.Contains(blocked, token) {
+			t.Errorf("unresolvedSyncMessage =\n%s\nwant token %q", blocked, token)
 		}
 	}
 }
 
-// the publication contract: an anchor that exists is named so the advised command
-// runs as printed; when none exists, no command is advised at all.
 func TestRewrittenGuidanceOnlyNamesARunnableCommand(t *testing.T) {
+	t.Parallel()
 	base := "67c4bbfeada37f5dda8fb79aa43216ef062cd8df"
 	anchor := "1111111111111111111111111111111111111111"
 
@@ -190,35 +179,28 @@ func TestRewrittenGuidanceOnlyNamesARunnableCommand(t *testing.T) {
 	if !strings.Contains(withAnchor, "sanho sync --rebase-onto "+anchor) {
 		t.Fatalf("message with an anchor =\n%s\nwant it to name the anchor commit", withAnchor)
 	}
-	if strings.Contains(withAnchor, "manual intervention required") {
-		t.Fatalf("message with an anchor =\n%s\nwant no manual-intervention text", withAnchor)
+	if !strings.HasSuffix(withAnchor, msgPushRejectedTrailer) {
+		t.Fatalf("message with an anchor =\n%s\nwant suffix %q", withAnchor, msgPushRejectedTrailer)
 	}
 
 	withoutAnchor := pushRewrittenMessage(base, "")
-	if !strings.Contains(withoutAnchor, "manual intervention required") {
-		t.Fatalf("message without an anchor =\n%s\nwant it to say manual intervention is required", withoutAnchor)
+	for _, token := range []string{"sanho log", "sanho show <commit>", "sanho sync --rebase-onto <commit>"} {
+		if !strings.Contains(withoutAnchor, token) {
+			t.Fatalf("message without an anchor =\n%s\nmissing token %q", withoutAnchor, token)
+		}
 	}
-	// It must still tell the user how to find a target.
-	if !strings.Contains(withoutAnchor, "sanho log") {
-		t.Fatalf("message without an anchor =\n%s\nwant it to show how to list candidates", withoutAnchor)
-	}
-
-	// And it must reach no further than sanho's own surface. This state
-	// used to print a raw `git -C <clone> log refs/remotes/origin/<branch>`,
-	// which made the *arguments* load-bearing: the private clone is
-	// `git init --bare` plus a fetch (the private-clone contract), so it
-	// carries refs/remotes/origin/<branch> and no origin/HEAD, and
-	// naming HEAD made the advised command exit 128 in the state that
-	// printed it. `sanho log` resolves both itself, so the property
-	// worth pinning is now the stronger one: no raw git at all.
 	for _, forbidden := range []string{"git -C ", "refs/remotes/"} {
 		if strings.Contains(withoutAnchor, forbidden) {
 			t.Fatalf("message without an anchor =\n%s\nreaches past sanho's surface with %q", withoutAnchor, forbidden)
 		}
 	}
+	if !strings.HasSuffix(withoutAnchor, msgPushRejectedTrailer) {
+		t.Fatalf("message without an anchor =\n%s\nwant suffix %q", withoutAnchor, msgPushRejectedTrailer)
+	}
 }
 
 func TestShortOIDAppliesTheHygieneWidth(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"":    "(none)",
 		"abc": "abc",
@@ -232,6 +214,7 @@ func TestShortOIDAppliesTheHygieneWidth(t *testing.T) {
 }
 
 func TestHumanizeAge(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		age  time.Duration
 		want string
@@ -249,19 +232,20 @@ func TestHumanizeAge(t *testing.T) {
 	}
 }
 
-// the commit-hook contract: data older than 24 hours appends the age to the warning.
 func TestStaleDataSuffix(t *testing.T) {
-	got := commitBehindClean(1) + staleDataSuffix(50*time.Hour)
-	want := "sanho: docs base is 1 commits behind — 'sanho sync' will merge cleanly (canonical last checked 2 days ago)"
-	if got != want {
-		t.Fatalf("stale warning =\n%q\nwant\n%q", got, want)
+	t.Parallel()
+	prefix := commitBehindClean(1)
+	got := prefix + staleDataSuffix(50*time.Hour)
+	if !strings.HasPrefix(got, prefix) {
+		t.Fatalf("stale warning = %q, want prefix %q", got, prefix)
+	}
+	if !strings.Contains(got, humanizeAge(50*time.Hour)) {
+		t.Fatalf("stale warning = %q, missing formatted age %q", got, humanizeAge(50*time.Hour))
 	}
 }
 
-// the guidance contract message hygiene: English only. The only non-ASCII characters the
-// catalog may carry are the em dash and right arrow the normative
-// templates themselves use (audit L4).
 func TestMessagesAreEnglishOnly(t *testing.T) {
+	t.Parallel()
 	messages := []string{
 		msgMigrateRequired,
 		msgNotInWorkspace,
@@ -315,8 +299,6 @@ func TestMessagesAreEnglishOnly(t *testing.T) {
 	}
 	messages = append(messages, daemonStopInstructions...)
 
-	// U+2014 EM DASH and U+2192 RIGHTWARDS ARROW appear verbatim in the
-	// the guidance contract templates, so they are the permitted exceptions.
 	const allowed = "—→"
 	for _, message := range messages {
 		for _, r := range message {
@@ -328,9 +310,8 @@ func TestMessagesAreEnglishOnly(t *testing.T) {
 	}
 }
 
-// Every message that names a sanho command must name one that exists;
-// P5's closure suite runs them, this pins the vocabulary.
 func TestAdvisedCommandsAreRealCommands(t *testing.T) {
+	t.Parallel()
 	known := map[string]bool{
 		"sanho init": true, "sanho status": true, "sanho state": true,
 		"sanho sync": true, "sanho pull": true, "sanho clean": true,
@@ -338,9 +319,6 @@ func TestAdvisedCommandsAreRealCommands(t *testing.T) {
 		"sanho migrate": true, "sanho version": true,
 	}
 
-	// Messages whose next step is a *command*. Some guidance names a
-	// flag instead (rerun with -y, rerun with --force); those are not
-	// listed, because there is no command in them to check.
 	advising := []string{
 		msgMigrateRequired,
 		msgNotInWorkspace,

@@ -3,6 +3,7 @@ package buildinfo
 import "testing"
 
 func TestResolveVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		configured    string

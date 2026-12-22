@@ -18,6 +18,7 @@ import (
 )
 
 func TestSyncDiagnosticsPreserveCompatibilityAndTypedEvidence(t *testing.T) {
+	t.Parallel()
 	special := []string{"docs/한글.md", "docs/a, b.md", "docs/[x]*\n.md", "docs/a, b.md"}
 	wantPaths := []string{"docs/[x]*\n.md", "docs/a, b.md", "docs/한글.md"}
 	for _, tc := range []struct {
@@ -97,6 +98,7 @@ func TestSyncDiagnosticsPreserveCompatibilityAndTypedEvidence(t *testing.T) {
 }
 
 func TestSyncAdmissionDiagnosticsAndUnrelatedFallback(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err    error
 		reason string
@@ -131,6 +133,7 @@ func TestSyncAdmissionDiagnosticsAndUnrelatedFallback(t *testing.T) {
 }
 
 func TestInspectionAvailabilityIsExplicitAndSanitized(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		cause           error
 		reason, message string
@@ -170,6 +173,7 @@ func TestInspectionAvailabilityIsExplicitAndSanitized(t *testing.T) {
 }
 
 func TestRecoveryIDsBelongToExistingCatalogEntries(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{
 		"sync_in_progress_command": "sync_inspect_active", "sync_note_corrupt": "sync_review_corrupt_note",
 		"sync_continue_blocked": "sync_finish_resolution", "sync_continue_foreign_history": "sync_return_to_entry_history",

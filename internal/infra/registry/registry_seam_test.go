@@ -11,6 +11,7 @@ import (
 )
 
 func TestOpenAndObserveWithOptionsHonorLockTimeout(t *testing.T) {
+	t.Parallel()
 	home := filepath.Join(t.TempDir(), "home")
 	defaultFile, err := Open(home)
 	if err != nil {

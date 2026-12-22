@@ -32,16 +32,21 @@ CLI_BINARY := bin/sanho
 VERSION ?=
 LDFLAGS := $(if $(strip $(VERSION)),-ldflags "-X main.version=$(strip $(VERSION))")
 
+NO_NETWORK_ENV := \
+	GIT_CONFIG_NOSYSTEM=1 \
+	GIT_TERMINAL_PROMPT=0 \
+	GIT_ALLOW_PROTOCOL=file:ext \
+	GIT_SSH_COMMAND=/usr/bin/false \
+	GOPROXY=off \
+	GONOSUMDB='*'
+
 UNIT_PACKAGES := \
 	./cmd/sanho \
 	./internal/buildinfo \
 	./internal/domain/markers \
 	./internal/domain/provenance \
 	./internal/domain/publish \
-	./internal/infra/appgit \
-	./internal/infra/canonical \
 	./internal/infra/fsx \
-	./internal/infra/gitx \
 	./internal/infra/registry \
 	./internal/infra/testsupport \
 	./internal/infra/wsstate \
@@ -50,15 +55,21 @@ UNIT_PACKAGES := \
 	./internal/usecase/docsync \
 	./internal/usecase/publish
 
+INT_INTERNAL_PACKAGES := \
+	./internal/infra/appgit \
+	./internal/infra/canonical \
+	./internal/infra/gitx
+
 CHECK_PACKAGES := \
 	./internal/architecture \
 	$(UNIT_PACKAGES) \
+	$(INT_INTERNAL_PACKAGES) \
 	./test/cli/integration ./test/cli/e2e ./test/install ./test/docsync ./test/scale
 
 .PHONY: \
 	cli-build cli-install install docs-check test-package-ownership test-architecture \
 	test test-prepare \
-	test-unit test-int test-e2e test-scale \
+	test-unit test-deploy-unit test-int test-e2e test-scale \
 	build-cli install-cli
 
 # ---- CLI ----
@@ -98,12 +109,23 @@ test-prepare:
 test-package-ownership:
 	@set -euo pipefail; \
 	actual_file="$$(mktemp)"; \
-	want_file="$$(mktemp)"; \
-	trap 'rm -f "$$actual_file" "$$want_file"' EXIT; \
+	unit_file="$$(mktemp)"; \
+	int_file="$$(mktemp)"; \
+	union_file="$$(mktemp)"; \
+	overlap_file="$$(mktemp)"; \
+	trap 'rm -f "$$actual_file" "$$unit_file" "$$int_file" "$$union_file" "$$overlap_file"' EXIT; \
 	$(GO) list ./cmd/... ./internal/... | grep -v '/internal/architecture$$' | sort > "$$actual_file"; \
-	$(GO) list $(UNIT_PACKAGES) | sort > "$$want_file"; \
-	if ! diff -u "$$actual_file" "$$want_file"; then \
-		echo "Error: unit package ownership is incomplete."; \
+	$(GO) list $(UNIT_PACKAGES) | sort > "$$unit_file"; \
+	$(GO) list $(INT_INTERNAL_PACKAGES) | sort > "$$int_file"; \
+	comm -12 "$$unit_file" "$$int_file" > "$$overlap_file"; \
+	if [[ -s "$$overlap_file" ]]; then \
+		echo "Error: packages listed in both UNIT_PACKAGES and INT_INTERNAL_PACKAGES:"; \
+		cat "$$overlap_file"; \
+		exit 1; \
+	fi; \
+	sort -u "$$unit_file" "$$int_file" > "$$union_file"; \
+	if ! diff -u "$$actual_file" "$$union_file"; then \
+		echo "Error: package ownership across UNIT_PACKAGES and INT_INTERNAL_PACKAGES is incomplete."; \
 		exit 1; \
 	fi
 
@@ -111,10 +133,14 @@ test-architecture:
 	$(GO) test ./internal/architecture -count=1
 
 test-unit:
-	$(GO) test $(UNIT_PACKAGES) -race
+	$(NO_NETWORK_ENV) $(GO) test $(UNIT_PACKAGES) -skip '^TestDeploy' -count=1 -v -race
+
+test-deploy-unit:
+	$(NO_NETWORK_ENV) $(GO) test $(UNIT_PACKAGES) -run '^TestDeploy' -count=1 -v -race
 
 test-int: cli-build
-	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/cli/integration -count=1 -v -race
+	$(NO_NETWORK_ENV) $(GO) test $(INT_INTERNAL_PACKAGES) -count=1 -v -race
+	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/cli/integration -count=1 -v -race -timeout 20m
 	$(GO) test ./test/docsync -count=1 -race
 
 # test/cli/e2e is the v0.2 scenario suite restored by P5: the guidance

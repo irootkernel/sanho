@@ -53,13 +53,21 @@ const documentedErrorRows = `[
 ]`
 
 func TestVersionContractJSON(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Chdir(dir)
 	home := filepath.Join(dir, "unused-sanho-home")
-	t.Setenv("SANHO_HOME", home)
+	env := Env{
+		WorkDir: dir,
+		LookupEnv: func(key string) (string, bool) {
+			if key == "SANHO_HOME" {
+				return home, true
+			}
+			return "", false
+		},
+	}
 
 	var stdout, stderr bytes.Buffer
-	if code := Run(BuildInfo{Version: "v1.2.3"}, []string{"version", "--contract", "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+	if code := RunWithEnv(BuildInfo{Version: "v1.2.3"}, env, []string{"version", "--contract", "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
 		t.Fatalf("contract exited %d, stderr = %q", code, stderr.String())
 	}
 	if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
@@ -102,6 +110,7 @@ func TestVersionContractJSON(t *testing.T) {
 }
 
 func TestVersionContractRefusals(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		args     []string
 		wantJSON bool
@@ -139,6 +148,7 @@ func TestVersionContractRefusals(t *testing.T) {
 }
 
 func TestContractErrorBehavior(t *testing.T) {
+	t.Parallel()
 	inputs := map[string]error{
 		"not_in_workspace":       errNotWorkspace,
 		"v1_workspace":           errV1Workspace,

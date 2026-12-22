@@ -10,6 +10,7 @@ import (
 )
 
 func TestShowOptionsRejectUnusablePaths(t *testing.T) {
+	t.Parallel()
 	tests := map[string]string{
 		"absolute path":    "/etc/passwd",
 		"escaping path":    "../secrets.md",
@@ -32,6 +33,7 @@ func TestShowOptionsRejectUnusablePaths(t *testing.T) {
 }
 
 func TestShowOptionsNormalizeAcceptedPaths(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		in   string
 		want string
@@ -60,6 +62,7 @@ func TestShowOptionsNormalizeAcceptedPaths(t *testing.T) {
 // `document` as absent records rather than having to know which mode it
 // asked for.
 func TestBuildShowListingJSONKeepsOneShape(t *testing.T) {
+	t.Parallel()
 	document := buildShowListingJSON(
 		"9a41f2c0e1d2c3b4a5968778695a4b3c2d1e0f9a",
 		"1111111111111111111111111111111111111111",
@@ -87,6 +90,7 @@ func TestBuildShowListingJSONKeepsOneShape(t *testing.T) {
 }
 
 func TestBuildShowDocumentJSONReportsTextAndBinaryDistinctly(t *testing.T) {
+	t.Parallel()
 	const commit = "9a41f2c0e1d2c3b4a5968778695a4b3c2d1e0f9a"
 	const tree = "1111111111111111111111111111111111111111"
 
@@ -135,6 +139,7 @@ func TestBuildShowDocumentJSONReportsTextAndBinaryDistinctly(t *testing.T) {
 // comment records, checked for the two refusals `sanho show` composes:
 // rewording must not cost the code an agent branches on.
 func TestShowRefusalsCarryTheirMachineCode(t *testing.T) {
+	t.Parallel()
 	unknownCommit := newUnknownTargetError(showUnknownCommitMessage("deadbeef"))
 	if got := machineErrorCode(unknownCommit); got != codeUnknownTarget {
 		t.Errorf("machineErrorCode(unknown commit) = %q, want %q", got, codeUnknownTarget)

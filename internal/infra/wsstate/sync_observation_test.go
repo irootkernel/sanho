@@ -10,6 +10,7 @@ import (
 )
 
 func TestSyncNoteObservationIdentityContentAndReadErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	observe := func() wsstate.SyncNoteObservation {
 		t.Helper()

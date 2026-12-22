@@ -212,14 +212,18 @@ func worktreeRoots(ctx context.Context, run discoveryGit) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseWorktreeRoots(result.Stdout), nil
+}
+
+func parseWorktreeRoots(stdout []byte) []string {
 	var roots []string
-	for record := range strings.SplitSeq(string(result.Stdout), "\x00\x00") {
+	for record := range strings.SplitSeq(string(stdout), "\x00\x00") {
 		field, _, _ := strings.Cut(record, "\x00")
 		if root, ok := strings.CutPrefix(field, "worktree "); ok {
 			roots = append(roots, root)
 		}
 	}
-	return roots, nil
+	return roots
 }
 
 func gitPathOutput(ctx context.Context, run discoveryGit, flag string) (string, error) {

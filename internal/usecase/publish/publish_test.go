@@ -93,6 +93,7 @@ func (s *scenario) run(t *testing.T) (Outcome, error) {
 // --- Step 1: filtering ------------------------------------------------
 
 func TestRunIgnoresNonBranchAndDeletedRefs(t *testing.T) {
+	t.Parallel()
 	zero := strings.Repeat("0", 40)
 
 	tests := []struct {
@@ -162,6 +163,7 @@ func TestRunIgnoresNonBranchAndDeletedRefs(t *testing.T) {
 // first from being vacuous — the identical state publishes once the sync
 // is over, so the note really is what stopped it.
 func TestRunRejectsWhileASyncIsInProgress(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	if s.state.base.Commit != canonHead {
 		t.Fatalf("fixture base = %s, want canonical head %s so the refusal is the only thing stopping a fast-forward",
@@ -199,6 +201,7 @@ func TestRunRejectsWhileASyncIsInProgress(t *testing.T) {
 }
 
 func TestRunPropagatesSyncStateErrors(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.syncErr = errors.New("boom")
 
@@ -210,6 +213,7 @@ func TestRunPropagatesSyncStateErrors(t *testing.T) {
 // --- Step 3: marker gate ---------------------------------------------
 
 func TestRunRejectsCommittedConflictMarkers(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.markerPaths[appTip] = []string{"docs/api.md", "docs/schema.md"}
 
@@ -248,6 +252,7 @@ func TestRunRejectsCommittedConflictMarkers(t *testing.T) {
 }
 
 func TestRunScansEachTipOnce(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates = append(s.updates, RefUpdate{
 		LocalRef: "refs/heads/topic", LocalOID: appTip, RemoteRef: "refs/heads/topic",
@@ -262,6 +267,7 @@ func TestRunScansEachTipOnce(t *testing.T) {
 }
 
 func TestRunFailsClosedWhenTheMarkerScanFails(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.markerErr = errors.New("blob unreadable")
 
@@ -277,6 +283,7 @@ func TestRunFailsClosedWhenTheMarkerScanFails(t *testing.T) {
 // --- Step 4: fetch ----------------------------------------------------
 
 func TestRunFailsClosedWhenCanonicalIsUnreachable(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.canonical.fetchErr = pubdom.ErrUnreachable
 
@@ -292,6 +299,7 @@ func TestRunFailsClosedWhenCanonicalIsUnreachable(t *testing.T) {
 // --- Step 5: case analysis -------------------------------------------
 
 func TestRunCaseUpToDateIsANoOp(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.docsTrees[appTip] = canonTree
 
@@ -316,6 +324,7 @@ func TestRunCaseUpToDateIsANoOp(t *testing.T) {
 // TestRunCaseUpToDateSurvivesAnOrphanedBase pins the precedence rule:
 // nothing to publish means nothing can go wrong, whatever the base says.
 func TestRunCaseUpToDateSurvivesAnOrphanedBase(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.docsTrees[appTip] = canonTree
 	s.state.base = provenance.Base{Commit: commitOID(999), Tree: treeOID(999)}
@@ -330,6 +339,7 @@ func TestRunCaseUpToDateSurvivesAnOrphanedBase(t *testing.T) {
 }
 
 func TestRunCaseFastForwardPublishes(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.subjects[".."+appTip] = []string{"docs: add guide", "docs: fix typo"}
 
@@ -381,6 +391,7 @@ func TestRunCaseFastForwardPublishes(t *testing.T) {
 // TestRunUsesThePushedBranchName asserts the canonical subject names the
 // ref being pushed, not whatever branch HEAD happens to sit on.
 func TestRunUsesThePushedBranchName(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates[0].LocalRef = "refs/heads/feature/docs-rewrite"
 	s.app.branch = "some-other-branch"
@@ -397,6 +408,7 @@ func TestRunUsesThePushedBranchName(t *testing.T) {
 // TestRunPassesThePreviousRemoteOIDAsTheSubjectRange asserts the commit
 // body summarizes exactly the commits this push adds.
 func TestRunPassesThePreviousRemoteOIDAsTheSubjectRange(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates[0].RemoteOID = appTipAlt
 
@@ -409,6 +421,7 @@ func TestRunPassesThePreviousRemoteOIDAsTheSubjectRange(t *testing.T) {
 }
 
 func TestRunCaseAutoMergePublishesTheMergedTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: canonRoot, Tree: rootTree}
 	s.app.worktree = treeOID(99) // worktree differs from the merge result
@@ -437,6 +450,7 @@ func TestRunCaseAutoMergePublishesTheMergedTree(t *testing.T) {
 }
 
 func TestRunCaseAutoMergeConflictedRequiresSync(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: canonRoot, Tree: rootTree}
 	s.canonical.mergeConflicts = []string{"docs/api.md", "docs/schema.md"}
@@ -475,6 +489,7 @@ func TestRunCaseAutoMergeConflictedRequiresSync(t *testing.T) {
 }
 
 func TestRunCaseUnknownBaseReanchorsByDocsTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	// The recorded base commit is gone, but its tree survives on the
 	// branch root: exactly what a squash or rebase leaves behind.
@@ -498,6 +513,7 @@ func TestRunCaseUnknownBaseReanchorsByDocsTree(t *testing.T) {
 // TestRunCaseUnknownBaseReanchorsToHeadAsAFastForward covers the anchor
 // landing exactly on canonical head.
 func TestRunCaseUnknownBaseReanchorsToHeadAsAFastForward(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: commitOID(777), Tree: canonTree}
 
@@ -511,6 +527,7 @@ func TestRunCaseUnknownBaseReanchorsToHeadAsAFastForward(t *testing.T) {
 }
 
 func TestRunCaseUnknownBaseWithoutAnAnchorReportsRewrittenHistory(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: commitOID(777), Tree: treeOID(777)}
 
@@ -527,6 +544,7 @@ func TestRunCaseUnknownBaseWithoutAnAnchorReportsRewrittenHistory(t *testing.T) 
 // exists, but on a line of history the publication branch no longer
 // contains, which only `sanho sync --rebase-onto` can straighten out.
 func TestRunReanchorToADetachedCommitStillReportsRewrittenHistory(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	orphanTree := treeOID(555)
 	s.canonical.detached = []commitPair{{commit: commitOID(555), tree: orphanTree}}
@@ -542,6 +560,7 @@ func TestRunReanchorToADetachedCommitStillReportsRewrittenHistory(t *testing.T) 
 }
 
 func TestRunWithoutARecordedBaseAsksForSync(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.hasBase = false
 	s.state.base = provenance.Base{}
@@ -562,6 +581,7 @@ func TestRunWithoutARecordedBaseAsksForSync(t *testing.T) {
 // TestRunWithoutARecordedBaseStillAllowsUpToDatePushes: a workspace that
 // never synced must still be able to push code-only commits.
 func TestRunWithoutARecordedBaseStillAllowsUpToDatePushes(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.hasBase = false
 	s.state.base = provenance.Base{}
@@ -577,6 +597,7 @@ func TestRunWithoutARecordedBaseStillAllowsUpToDatePushes(t *testing.T) {
 }
 
 func TestRunPropagatesBaseLoadErrors(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.loadErr = errors.New("base file is corrupt")
 
@@ -588,6 +609,7 @@ func TestRunPropagatesBaseLoadErrors(t *testing.T) {
 // --- Deduplication ----------------------------------------------------
 
 func TestRunDeduplicatesIdenticalDocsTrees(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.docsTrees[appTipAlt] = tipTree // same docs content, different commit
 	s.updates = append(s.updates, RefUpdate{
@@ -607,6 +629,7 @@ func TestRunDeduplicatesIdenticalDocsTrees(t *testing.T) {
 }
 
 func TestRunPublishesEachDistinctDocsTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates = append(s.updates, RefUpdate{
 		LocalRef: "refs/heads/topic", LocalOID: appTipAlt, RemoteRef: "refs/heads/topic",
@@ -633,6 +656,7 @@ func TestRunPublishesEachDistinctDocsTree(t *testing.T) {
 // --- CAS retry --------------------------------------------------------
 
 func TestRunRetriesAfterALostRace(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: canonRoot, Tree: rootTree}
 	s.app.worktree = treeOID(99)
@@ -670,6 +694,7 @@ func TestRunRetriesAfterALostRace(t *testing.T) {
 }
 
 func TestRunGivesUpAfterMaxCASRetries(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.state.base = provenance.Base{Commit: canonRoot, Tree: rootTree}
 
@@ -695,6 +720,7 @@ func TestRunGivesUpAfterMaxCASRetries(t *testing.T) {
 }
 
 func TestRunSurfacesNonRacePushFailures(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.canonical.onPush = func(c *fakeCanonical, attempt int) {
 		// Make the CAS succeed but the branch reject the commit, so the
@@ -717,6 +743,7 @@ func TestRunSurfacesNonRacePushFailures(t *testing.T) {
 // --- Step 6: base advance --------------------------------------------
 
 func TestRunAdvancesTheBaseWhenTheWorktreeMatches(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.worktree = tipTree // identical to what will be published
 
@@ -737,6 +764,7 @@ func TestRunAdvancesTheBaseWhenTheWorktreeMatches(t *testing.T) {
 }
 
 func TestRunLeavesTheBaseWhenTheWorktreeDiffers(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.worktree = treeOID(98) // uncommitted docs edits
 
@@ -765,6 +793,7 @@ func TestRunLeavesTheBaseWhenTheWorktreeDiffers(t *testing.T) {
 // failure, and the hook prints one line saying the local pointer did not
 // move.
 func TestRunReportsButDoesNotFailOnBaseAdvanceFailures(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.worktreeErr = errors.New("docs unreadable")
 
@@ -787,6 +816,7 @@ func TestRunReportsButDoesNotFailOnBaseAdvanceFailures(t *testing.T) {
 }
 
 func TestRunMaintainsTheCloneOnlyAfterPublication(t *testing.T) {
+	t.Parallel()
 	t.Run("published", func(t *testing.T) {
 		s := newScenario(t)
 		outcome, err := s.run(t)
@@ -828,6 +858,7 @@ func TestRunMaintainsTheCloneOnlyAfterPublication(t *testing.T) {
 // publishes the tip's docs tree straight over canonical — and the tip's
 // own history says nothing about that base.
 func TestRunRefusesAnUncorroboratedFastForward(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	// The pushed branch predates adoption: no provenance at all.
 	s.app.stampedBases = map[string]provenance.Base{}
@@ -850,6 +881,7 @@ func TestRunRefusesAnUncorroboratedFastForward(t *testing.T) {
 }
 
 func TestRunAcceptsARewrittenBaseWhenTipAbsorbsCanonicalHead(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	vanished := provenance.Base{Commit: commitOID(99), Tree: treeOID(99)}
 	s.app.defaultStampedBase = &vanished
@@ -871,6 +903,7 @@ func TestRunAcceptsARewrittenBaseWhenTipAbsorbsCanonicalHead(t *testing.T) {
 }
 
 func TestRunRejectsWhenAbsorptionCannotBeProved(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	vanished := provenance.Base{Commit: commitOID(99), Tree: treeOID(99)}
 	s.app.defaultStampedBase = &vanished
@@ -892,6 +925,7 @@ func TestRunRejectsWhenAbsorptionCannotBeProved(t *testing.T) {
 // an ancestor of its recorded base. A completed conflicted sync has the
 // same shape after its clean merge result has been verified.
 func TestRunAcceptsAFastForwardStampedWithAnOlderBase(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	stamped := provenance.Base{Commit: canonRoot, Tree: rootTree}
 	s.app.defaultStampedBase = &stamped
@@ -934,6 +968,7 @@ func (s *scenario) multiRef() *scenario {
 // one `git push` carrying two branches with different docs trees must
 // publish BOTH, chained, with the second merged onto the first.
 func TestRunChainsMultipleTipsWithoutClobbering(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t).multiRef()
 	s.app.worktree = tipTree
 
@@ -972,6 +1007,7 @@ func TestRunChainsMultipleTipsWithoutClobbering(t *testing.T) {
 // TestRunPublishesTheSameUnionInEitherRefOrder: git decides stdin order,
 // so the outcome must not.
 func TestRunPublishesTheSameUnionInEitherRefOrder(t *testing.T) {
+	t.Parallel()
 	forward := newScenario(t).multiRef()
 	if _, err := forward.run(t); err != nil {
 		t.Fatalf("Run (main, topic): %v", err)
@@ -999,6 +1035,7 @@ func TestRunPublishesTheSameUnionInEitherRefOrder(t *testing.T) {
 // TestRunPushAllPublishesEveryDistinctTree is the `git push --all`
 // repro: four branches, four docs trees, nothing silently dropped.
 func TestRunPushAllPublishesEveryDistinctTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	trees := []string{treeOID(41), treeOID(42), treeOID(43)}
 	for i, tree := range trees {
@@ -1034,6 +1071,7 @@ func TestRunPushAllPublishesEveryDistinctTree(t *testing.T) {
 // followed by a conflicting one must leave canonical exactly as it was,
 // so the template's "no remote ref was changed" stays true.
 func TestRunRejectsTheWholePushWhenALaterTipConflicts(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t).multiRef()
 	s.canonical.mergeResults = nil
 	s.canonical.mergeConflicts = []string{"docs/api.md"}
@@ -1060,6 +1098,7 @@ func TestRunRejectsTheWholePushWhenALaterTipConflicts(t *testing.T) {
 // TestRunDeduplicatesIdenticalTipOIDs is F-M6: two refs at one commit
 // cost one docs-tree resolution, not two.
 func TestRunDeduplicatesIdenticalTipOIDs(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates = append(s.updates, RefUpdate{
 		LocalRef: "refs/heads/alias", LocalOID: appTip, RemoteRef: "refs/heads/alias",
@@ -1082,6 +1121,7 @@ func TestRunDeduplicatesIdenticalTipOIDs(t *testing.T) {
 // (or one where `git rm -r docs` was the last commit) would publish the
 // empty tree over a canonical full of documents. Fail closed.
 func TestRunRefusesToPublishAnEmptyDocsTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.emptyTree = treeOID(0x1e)
 	s.app.docsTrees[appTip] = s.app.emptyTree
@@ -1109,6 +1149,7 @@ func TestRunRefusesToPublishAnEmptyDocsTree(t *testing.T) {
 // TestRunPublishesAnEmptyDocsTreeWhenExplicitlyAllowed: deleting every
 // doc is a legitimate operation; it just has to be stated.
 func TestRunPublishesAnEmptyDocsTreeWhenExplicitlyAllowed(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.emptyTree = treeOID(0x1e)
 	s.app.docsTrees[appTip] = s.app.emptyTree
@@ -1129,6 +1170,7 @@ func TestRunPublishesAnEmptyDocsTreeWhenExplicitlyAllowed(t *testing.T) {
 // TestRunAllowsAnEmptyDocsTreeAgainstEmptyCanonical: a docs-free push at
 // a canonical that has nothing to lose is case , not a refusal.
 func TestRunAllowsAnEmptyDocsTreeAgainstEmptyCanonical(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.canonical.branch = nil
 	s.app.emptyTree = treeOID(0x1e)
@@ -1148,6 +1190,7 @@ func itoaTest(n int) string { return string(rune('0' + n)) }
 // --- Error vocabulary -------------------------------------------------
 
 func TestErrorSentinelsAreDistinguishable(t *testing.T) {
+	t.Parallel()
 	markersErr := &MarkersPresentError{Tip: appTip, Paths: []string{"docs/a.md"}}
 	syncErr := &SyncRequiredError{Base: canonRoot, Head: canonHead, Reason: ReasonConflicts}
 
@@ -1199,6 +1242,7 @@ func TestErrorSentinelsAreDistinguishable(t *testing.T) {
 }
 
 func TestShortOID(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in, want string
 	}{
@@ -1215,6 +1259,7 @@ func TestShortOID(t *testing.T) {
 }
 
 func TestIsZeroOID(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		want bool
@@ -1246,6 +1291,7 @@ func newBootstrapScenario(t *testing.T) *scenario {
 }
 
 func TestRunBootstrapsAnEmptyCanonicalWithoutABase(t *testing.T) {
+	t.Parallel()
 	s := newBootstrapScenario(t)
 
 	outcome, err := s.run(t)
@@ -1279,6 +1325,7 @@ func TestRunBootstrapsAnEmptyCanonicalWithoutABase(t *testing.T) {
 }
 
 func TestRunBootstrapsAnEmptyCanonicalEvenWithARecordedBase(t *testing.T) {
+	t.Parallel()
 	s := newBootstrapScenario(t)
 	// A base recorded against history that no longer exists. Feeding it
 	// into the ordinary analysis would produce a "history was rewritten"
@@ -1299,6 +1346,7 @@ func TestRunBootstrapsAnEmptyCanonicalEvenWithARecordedBase(t *testing.T) {
 }
 
 func TestRunPublishesNothingForADocsFreeTipOnAnEmptyCanonical(t *testing.T) {
+	t.Parallel()
 	s := newBootstrapScenario(t)
 	// The tip carries no docs at all, so its docs tree *is* the empty
 	// tree — which is exactly what an empty canonical holds.
@@ -1350,6 +1398,7 @@ func (s *scenario) requireCanonicalUntouched(t *testing.T) {
 // --refresh depends on: the caller decides when canonical is refreshed,
 // exactly as every other reader in the command surface does.
 func TestPreviewDoesNotFetch(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 
 	if _, err := s.preview(t); err != nil {
@@ -1362,6 +1411,7 @@ func TestPreviewDoesNotFetch(t *testing.T) {
 }
 
 func TestPreviewReportsEveryPublicationCase(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		arrange   func(s *scenario)
 		want      pubdom.Case
@@ -1418,6 +1468,7 @@ func TestPreviewReportsEveryPublicationCase(t *testing.T) {
 // turn a refusal into a verdict: the preview raises exactly the error
 // the push would, so one vocabulary covers both.
 func TestPreviewReportsEveryRejectionAsItsOwnSentinel(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		arrange func(s *scenario)
 		want    error
@@ -1470,6 +1521,7 @@ func TestPreviewReportsEveryRejectionAsItsOwnSentinel(t *testing.T) {
 // the one that has to be tested: the verdict a preview reports is the
 // verdict the push then reaches, from the same state.
 func TestPreviewAgreesWithRun(t *testing.T) {
+	t.Parallel()
 	arrangements := map[string]func(s *scenario){
 		"fast forward": func(s *scenario) {},
 		"auto merge":   func(s *scenario) { s.state.base = provenance.Base{Commit: canonRoot, Tree: rootTree} },
@@ -1502,6 +1554,7 @@ func TestPreviewAgreesWithRun(t *testing.T) {
 }
 
 func TestPreviewIgnoresAPushThatPublishesNothing(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.updates = []RefUpdate{{LocalRef: "refs/tags/v1", LocalOID: appTip}}
 
@@ -1516,6 +1569,7 @@ func TestPreviewIgnoresAPushThatPublishesNothing(t *testing.T) {
 }
 
 func TestPreviewReportsAnEmptyCanonicalAsBootstrap(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.canonical.branch = nil
 	s.state.hasBase = false
@@ -1546,6 +1600,7 @@ func TestPreviewReportsAnEmptyCanonicalAsBootstrap(t *testing.T) {
 // stamp is what a rewrite invalidates; the tree half is what it leaves
 // intact, which is the reason the provenance contract records both.
 func TestRunAcceptsAStampWhoseTreeIsCanonicalHead(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.defaultStampedBase = nil
 	s.app.stampedBases = map[string]provenance.Base{
@@ -1575,6 +1630,7 @@ func TestRunAcceptsAStampWhoseTreeIsCanonicalHead(t *testing.T) {
 // a warrant rather than a hole: a stamp naming some other tree proves
 // nothing about the docs the fast-forward would overwrite.
 func TestRunStillRefusesAStampWhoseTreeIsNotCanonicalHead(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.defaultStampedBase = nil
 	s.app.stampedBases = map[string]provenance.Base{
@@ -1595,6 +1651,7 @@ func TestRunStillRefusesAStampWhoseTreeIsNotCanonicalHead(t *testing.T) {
 }
 
 func TestPreviewPropagatesAbsorptionAdmissionRefusal(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.defaultStampedBase = nil
 	s.canonical.absorbErr = pubdom.ErrObservationMergeRefused
@@ -1610,6 +1667,7 @@ func TestPreviewPropagatesAbsorptionAdmissionRefusal(t *testing.T) {
 // docs-version trailer, which carries no tree — cannot satisfy the tree
 // warrant by comparing empty to empty.
 func TestRunIgnoresAnEmptyStampedTree(t *testing.T) {
+	t.Parallel()
 	s := newScenario(t)
 	s.app.defaultStampedBase = nil
 	s.app.stampedBases = map[string]provenance.Base{

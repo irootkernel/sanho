@@ -30,6 +30,7 @@ type legacyWorkspaceConfig struct {
 // --- Config: ApplyDefaults ---------------------------------------------
 
 func TestConfigApplyDefaults_SetsDocsDirWhenEmpty(t *testing.T) {
+	t.Parallel()
 	c := wsstate.Config{}
 	c.ApplyDefaults()
 	if c.DocsDir != "docs" {
@@ -38,6 +39,7 @@ func TestConfigApplyDefaults_SetsDocsDirWhenEmpty(t *testing.T) {
 }
 
 func TestConfigApplyDefaults_PreservesExplicitDocsDir(t *testing.T) {
+	t.Parallel()
 	c := wsstate.Config{DocsDir: "documentation"}
 	c.ApplyDefaults()
 	if c.DocsDir != "documentation" {
@@ -48,6 +50,7 @@ func TestConfigApplyDefaults_PreservesExplicitDocsDir(t *testing.T) {
 // --- Config: v1/v2 detection and round-trip ------------------------------
 
 func TestLoadConfig_DetectsV1FromRealLegacyShape(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	legacy := legacyWorkspaceConfig{
@@ -83,6 +86,7 @@ func TestLoadConfig_DetectsV1FromRealLegacyShape(t *testing.T) {
 // fields it does not contain. socket_path is the v0.1 marker; without
 // it, a versionless config is corrupt and says so, naming the file.
 func TestLoadConfig_RejectsAConfigThatIsNeitherV1NorV2(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	raw := map[string]string{"workspace_id": "ws", "project": "proj"}
 	path := filepath.Join(dir, wsstate.ConfigFileName)
@@ -100,6 +104,7 @@ func TestLoadConfig_RejectsAConfigThatIsNeitherV1NorV2(t *testing.T) {
 // TestLoadConfig_DetectsV1BySocketPath keeps the v0.1 route open for the
 // files that really are v0.1.
 func TestLoadConfig_DetectsV1BySocketPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	raw := map[string]string{"workspace_id": "ws", "project": "proj", "socket_path": "/tmp/sanhod.sock"}
 	writeJSON(t, filepath.Join(dir, wsstate.ConfigFileName), raw)
@@ -114,6 +119,7 @@ func TestLoadConfig_DetectsV1BySocketPath(t *testing.T) {
 }
 
 func TestLoadConfig_V2RoundTripViaSaveConfig(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	want := wsstate.Config{
 		SchemaVersion: 2,
@@ -140,6 +146,7 @@ func TestLoadConfig_V2RoundTripViaSaveConfig(t *testing.T) {
 }
 
 func TestSaveConfig_WritesAtomicFileWithPrivateEnoughPermissionsAndForcesV2(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// SchemaVersion deliberately wrong (as if a v1-detected Config were
 	// mistakenly round-tripped straight into SaveConfig): SaveConfig
@@ -176,6 +183,7 @@ func TestSaveConfig_WritesAtomicFileWithPrivateEnoughPermissionsAndForcesV2(t *t
 }
 
 func TestLoadConfig_MissingFileReturnsNotExistError(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	_, err := wsstate.LoadConfig(dir)
 	if err == nil {
@@ -189,6 +197,7 @@ func TestLoadConfig_MissingFileReturnsNotExistError(t *testing.T) {
 // --- Base file: v2 round-trip, legacy tolerance, fail-closed errors -----
 
 func TestLoadBase_V2RoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	want := provenance.Base{
 		Commit: "67c4bbfeada37f5dda8fb79aa43216ef062cd8df",
@@ -237,6 +246,7 @@ func TestLoadBase_V2RoundTrip(t *testing.T) {
 }
 
 func TestLoadBase_V2WithEmptyTreeIsValid(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Empty Tree is a legitimate state: adopted from a legacy
 	// docs-version trailer before the tree is resolved
@@ -256,6 +266,7 @@ func TestLoadBase_V2WithEmptyTreeIsValid(t *testing.T) {
 }
 
 func TestLoadBase_LegacySingleLineTolerated(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	oid := "67c4bbfeada37f5dda8fb79aa43216ef062cd8df"
 	writeFile(t, filepath.Join(dir, wsstate.LegacyHashFileName), oid+"\n")
@@ -274,6 +285,7 @@ func TestLoadBase_LegacySingleLineTolerated(t *testing.T) {
 }
 
 func TestLoadBase_LegacyEmptyFileErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.LegacyHashFileName), "")
 
@@ -290,6 +302,7 @@ func TestLoadBase_LegacyEmptyFileErrors(t *testing.T) {
 }
 
 func TestLoadBase_LegacyWhitespaceOnlyFileErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.LegacyHashFileName), "   \n\t \n")
 
@@ -303,6 +316,7 @@ func TestLoadBase_LegacyWhitespaceOnlyFileErrors(t *testing.T) {
 }
 
 func TestLoadBase_LegacyGarbageContentErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.LegacyHashFileName), "not-a-commit-oid\n")
 
@@ -316,6 +330,7 @@ func TestLoadBase_LegacyGarbageContentErrors(t *testing.T) {
 }
 
 func TestLoadBase_CorruptJSONErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.BaseFileName), "{not valid json")
 
@@ -329,6 +344,7 @@ func TestLoadBase_CorruptJSONErrors(t *testing.T) {
 }
 
 func TestLoadBase_InvalidCommitOIDErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.BaseFileName), `{"version":2,"commit":"not-an-oid","tree":"2f41ab90c3d2e1f4a5b6c7d8e9f0a1b2c3d4e5f6"}`)
 
@@ -342,6 +358,7 @@ func TestLoadBase_InvalidCommitOIDErrors(t *testing.T) {
 }
 
 func TestLoadBase_InvalidTreeOIDErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, wsstate.BaseFileName), `{"version":2,"commit":"67c4bbfeada37f5dda8fb79aa43216ef062cd8df","tree":"short"}`)
 
@@ -355,6 +372,7 @@ func TestLoadBase_InvalidTreeOIDErrors(t *testing.T) {
 }
 
 func TestLoadBase_EmptyCommitOIDErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// An empty Commit is never valid, even though an empty Tree is
 	// (provenance.Base's documented rule, enforced locally here).
@@ -370,6 +388,7 @@ func TestLoadBase_EmptyCommitOIDErrors(t *testing.T) {
 }
 
 func TestLoadBase_NoFilesPresentReturnsOkFalseNilError(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	got, ok, err := wsstate.LoadBase(dir)
 	if err != nil {
@@ -384,6 +403,7 @@ func TestLoadBase_NoFilesPresentReturnsOkFalseNilError(t *testing.T) {
 }
 
 func TestLoadBase_PrefersV2FileOverLegacyWhenBothPresent(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	legacyOID := "1111111111111111111111111111111111111a"
 	writeFile(t, filepath.Join(dir, wsstate.LegacyHashFileName), legacyOID+"\n")
@@ -405,6 +425,7 @@ func TestLoadBase_PrefersV2FileOverLegacyWhenBothPresent(t *testing.T) {
 // --- Sync note lifecycle --------------------------------------------------
 
 func TestSyncNoteLifecycle(t *testing.T) {
+	t.Parallel()
 	gitDir := t.TempDir()
 
 	_, ok, err := wsstate.LoadSyncNote(gitDir)
@@ -479,6 +500,7 @@ func TestSyncNoteLifecycle(t *testing.T) {
 }
 
 func TestClearSyncNote_AbsentIsNoop(t *testing.T) {
+	t.Parallel()
 	gitDir := t.TempDir()
 	if err := wsstate.ClearSyncNote(gitDir); err != nil {
 		t.Fatalf("ClearSyncNote() error = %v, want nil no-op when note never existed", err)
@@ -494,6 +516,7 @@ func TestClearSyncNote_AbsentIsNoop(t *testing.T) {
 // docs/ and no command able to clear either. Existence and readability
 // are separate facts, and only the first one abort needs.
 func TestLoadSyncNote_CorruptJSONExistsAndErrors(t *testing.T) {
+	t.Parallel()
 	gitDir := t.TempDir()
 	path := filepath.Join(gitDir, "sanho", "sync.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -517,6 +540,7 @@ func TestLoadSyncNote_CorruptJSONExistsAndErrors(t *testing.T) {
 // entry_docs_tree existed cannot prove a resolution commit happened, and
 // says so.
 func TestSyncNotePreDatesEntryRecord(t *testing.T) {
+	t.Parallel()
 	gitDir := t.TempDir()
 	path := filepath.Join(gitDir, "sanho", "sync.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -567,6 +591,7 @@ func assertNoLeftoverTemp(t *testing.T, dir string) {
 // --- ClearBase: the "no base recorded" state -------------------------------
 
 func TestClearBase_RemovesTheBaseFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	base := provenance.Base{
 		Commit: "67c4bbfeada37f5dda8fb79aa43216ef062cd8df",
@@ -593,6 +618,7 @@ func TestClearBase_RemovesTheBaseFile(t *testing.T) {
 }
 
 func TestClearBase_AbsentFileIsNotAnError(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := wsstate.ClearBase(dir); err != nil {
 		t.Fatalf("ClearBase() on an absent file error = %v, want nil", err)
@@ -605,6 +631,7 @@ func TestClearBase_AbsentFileIsNotAnError(t *testing.T) {
 }
 
 func TestClearBase_LeavesTheLegacyHashFileAlone(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	legacy := filepath.Join(dir, wsstate.LegacyHashFileName)
 	writeFile(t, legacy, "67c4bbfeada37f5dda8fb79aa43216ef062cd8df\n")

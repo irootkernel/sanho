@@ -1,40 +1,87 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/irootkernel/sanho/internal/domain/markers"
+	pubdom "github.com/irootkernel/sanho/internal/domain/publish"
+	"github.com/irootkernel/sanho/internal/infra/canonical"
+	"github.com/irootkernel/sanho/internal/infra/fsx"
+	"github.com/irootkernel/sanho/internal/infra/wsstate"
+	"github.com/irootkernel/sanho/internal/usecase/docsync"
+	"github.com/irootkernel/sanho/internal/usecase/publish"
 	"github.com/spf13/cobra"
 )
 
+// allMachineErrorCodes is the in-package list of declared machine error code
+// constants, checked in bijection against contractErrorMetadata and exercised
+// exhaustively against machineErrorCode.
+var allMachineErrorCodes = []string{
+	codeNotInWorkspace,
+	codeV1Workspace,
+	codeSyncInProgress,
+	codeSyncRequired,
+	codeDocsDirty,
+	codeHistoryRewritten,
+	codeUnknownTarget,
+	codeCanonicalUnreachable,
+	codeRegistryLockTimeout,
+	codeCloneMissing,
+	codeMarkersPresent,
+	codeTooLarge,
+	codeConfigCorrupt,
+	codeBaseCorrupt,
+	codeBaseNotCorroborated,
+	codeInvalidArguments,
+	codeInternal,
+	codeInspectionUnavailable,
+}
+
 func TestContractDrift(t *testing.T) {
-	codeConstants := sourceMachineErrorCodes(t)
+	t.Parallel()
 	var readRows []readSchema
 	if err := json.Unmarshal([]byte(documentedReadRows), &readRows); err != nil {
 		t.Fatal(err)
 	}
 	contract := newVersionContract(versionJSON{})
-	if err := validateContractDrift(codeConstants, contract.Errors, contract.ReadSchemas, newRootCmd(BuildInfo{})); err != nil {
+	if err := validateContractDrift(allMachineErrorCodes, contract.Errors, contract.ReadSchemas, newRootCmd(BuildInfo{})); err != nil {
 		t.Fatal(err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := RunWithEnv(BuildInfo{Version: "v0.0.0-test"}, Env{WorkDir: t.TempDir()}, []string{"version", "--contract", "--json"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("version --contract --json exited %d, stderr=%q", code, stderr.String())
+	}
+	var handshake struct {
+		Errors      []errorMetadata `json:"errors"`
+		ReadSchemas []readSchema    `json:"read_schemas"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &handshake); err != nil {
+		t.Fatalf("parse version --contract --json: %v", err)
+	}
+	if !reflect.DeepEqual(handshake.Errors, contractErrorMetadata[:]) {
+		t.Fatalf("handshake errors mismatch:\ngot  %+v\nwant %+v", handshake.Errors, contractErrorMetadata[:])
+	}
+	if !reflect.DeepEqual(handshake.ReadSchemas, readRows) {
+		t.Fatalf("handshake read_schemas mismatch:\ngot  %+v\nwant %+v", handshake.ReadSchemas, readRows)
 	}
 
 	t.Run("new code without metadata", func(t *testing.T) {
 		codes := []string{"new_code"}
-		codes = append(codes, codeConstants...)
+		codes = append(codes, allMachineErrorCodes...)
 		assertDriftError(t, validateContractDrift(codes, contractErrorMetadata[:], readRows, newRootCmd(BuildInfo{})), "missing metadata for new_code")
 	})
 	t.Run("metadata for unknown code", func(t *testing.T) {
 		errorRows := contractErrorMetadata
 		errorRows[0].Code = "unknown_code"
-		assertDriftError(t, validateContractDrift(codeConstants, errorRows[:], readRows, newRootCmd(BuildInfo{})), "unknown code unknown_code")
+		assertDriftError(t, validateContractDrift(allMachineErrorCodes, errorRows[:], readRows, newRootCmd(BuildInfo{})), "unknown code unknown_code")
 	})
 	for _, tc := range []struct {
 		command string
@@ -53,8 +100,69 @@ func TestContractDrift(t *testing.T) {
 			if tc.command == "show" {
 				cmd.Flags().Bool("refresh", false, "Refresh")
 			}
-			assertDriftError(t, validateContractDrift(codeConstants, contractErrorMetadata[:], readRows, root), "missing "+tc.missing)
+			assertDriftError(t, validateContractDrift(allMachineErrorCodes, contractErrorMetadata[:], readRows, root), "missing "+tc.missing)
 		})
+	}
+}
+
+func TestMachineErrorCodeExhaustive(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{errNotWorkspace, codeNotInWorkspace},
+		{errV1Workspace, codeV1Workspace},
+		{errInvalidArguments, codeInvalidArguments},
+		{docsync.ErrSyncInProgress, codeSyncInProgress},
+		{docsync.ErrNoSyncInProgress, codeSyncInProgress},
+		{docsync.ErrSyncNoteCorrupt, codeSyncInProgress},
+		{docsync.ErrContinueForeignHistory, codeSyncInProgress},
+		{docsync.ErrResolutionChangedNonConflicts, codeSyncInProgress},
+		{docsync.ErrResolutionUnverifiable, codeSyncInProgress},
+		{publish.ErrSyncInProgress, codeSyncInProgress},
+		{wsstate.ErrConfigCorrupt, codeConfigCorrupt},
+		{wsstate.ErrBaseCorrupt, codeBaseCorrupt},
+		{wsstate.ErrLegacyBaseEmpty, codeBaseCorrupt},
+		{docsync.ErrBaseNotCorroborated, codeBaseNotCorroborated},
+		{docsync.ErrDocsDirty, codeDocsDirty},
+		{docsync.ErrResolutionUncommitted, codeDocsDirty},
+		{docsync.ErrMarkersRemain, codeMarkersPresent},
+		{publish.ErrMarkersPresent, codeMarkersPresent},
+		{docsync.ErrPullNeedsSync, codeSyncRequired},
+		{publish.ErrSyncRequired, codeSyncRequired},
+		{publish.ErrEmptyPublish, codeSyncRequired},
+		{docsync.ErrUnknownBase, codeHistoryRewritten},
+		{publish.ErrHistoryRewritten, codeHistoryRewritten},
+		{docsync.ErrUnknownTarget, codeUnknownTarget},
+		{docsync.ErrRebaseOntoHealthy, codeUnknownTarget},
+		{canonical.ErrUnknownObject, codeUnknownTarget},
+		{pubdom.ErrUnreachable, codeCanonicalUnreachable},
+		{canonical.ErrMergeFailed, codeCanonicalUnreachable},
+		{pubdom.ErrObservationMergeRefused, codeCanonicalUnreachable},
+		{fsx.ErrLockTimeout, codeRegistryLockTimeout},
+		{errCloneMissing, codeCloneMissing},
+		{markers.ErrTooLarge, codeTooLarge},
+		{&inspectionUnavailableError{message: "unavailable"}, codeInspectionUnavailable},
+		{errInternal, codeInternal},
+		{errors.New("unclassified"), codeInternal},
+	}
+
+	seen := make(map[string]bool, len(allMachineErrorCodes))
+	for _, tc := range cases {
+		got := machineErrorCode(tc.err)
+		if got != tc.want {
+			t.Errorf("machineErrorCode(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+		if !slices.Contains(allMachineErrorCodes, got) {
+			t.Errorf("machineErrorCode(%v) returned unlisted code %q", tc.err, got)
+		}
+		seen[got] = true
+	}
+	for _, code := range allMachineErrorCodes {
+		if !seen[code] {
+			t.Errorf("allMachineErrorCodes entry %q was never produced by machineErrorCode", code)
+		}
 	}
 }
 
@@ -63,68 +171,6 @@ func assertDriftError(t *testing.T, err error, want string) {
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("drift validation = %v, want %q", err, want)
 	}
-}
-
-func sourceMachineErrorCodes(t *testing.T) []string {
-	t.Helper()
-	file, err := parser.ParseFile(token.NewFileSet(), "errors.go", nil, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := make(map[string]bool)
-	var values []string
-	var mapper *ast.FuncDecl
-	for _, decl := range file.Decls {
-		switch decl := decl.(type) {
-		case *ast.FuncDecl:
-			if decl.Name.Name == "machineErrorCode" {
-				mapper = decl
-			}
-		case *ast.GenDecl:
-			if decl.Tok != token.CONST {
-				continue
-			}
-			for _, spec := range decl.Specs {
-				spec := spec.(*ast.ValueSpec)
-				for i, name := range spec.Names {
-					if !strings.HasPrefix(name.Name, "code") {
-						continue
-					}
-					if i >= len(spec.Values) {
-						t.Fatalf("%s needs an explicit string value", name.Name)
-					}
-					literal, ok := spec.Values[i].(*ast.BasicLit)
-					if !ok || literal.Kind != token.STRING {
-						t.Fatalf("%s needs a string literal", name.Name)
-					}
-					value, err := strconv.Unquote(literal.Value)
-					if err != nil {
-						t.Fatal(err)
-					}
-					known[name.Name] = true
-					values = append(values, value)
-				}
-			}
-		}
-	}
-	if mapper == nil {
-		t.Fatal("errors.go is missing machineErrorCode")
-	}
-	ast.Inspect(mapper.Body, func(node ast.Node) bool {
-		ret, ok := node.(*ast.ReturnStmt)
-		if !ok {
-			return true
-		}
-		if len(ret.Results) != 1 {
-			t.Fatal("machineErrorCode must return one declared code")
-		}
-		name, ok := ret.Results[0].(*ast.Ident)
-		if !ok || !known[name.Name] {
-			t.Errorf("machineErrorCode returns an undeclared code at %d", ret.Pos())
-		}
-		return false
-	})
-	return values
 }
 
 func validateContractDrift(codeConstants []string, errorRows []errorMetadata, readRows []readSchema, root *cobra.Command) error {

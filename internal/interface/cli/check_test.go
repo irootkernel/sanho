@@ -34,6 +34,7 @@ func (c checkCanonical) Distance(context.Context, string, string) (int, int, err
 }
 
 func TestBuildCheckJSONUsesAndSemantics(t *testing.T) {
+	t.Parallel()
 	report := admin.StatusReport{
 		WorkingCopyKnown:   true,
 		DocsClean:          true,
@@ -59,6 +60,7 @@ func TestBuildCheckJSONUsesAndSemantics(t *testing.T) {
 }
 
 func TestCurrentCheckAcceptsAnEmptyCanonicalWithoutABase(t *testing.T) {
+	t.Parallel()
 	result := currentCheck(admin.StatusReport{CanonicalEmpty: true})
 	if !result.Passed || result.Reason != "canonical_empty" {
 		t.Fatalf("current check = %+v, want canonical_empty pass", result)
@@ -66,6 +68,7 @@ func TestCurrentCheckAcceptsAnEmptyCanonicalWithoutABase(t *testing.T) {
 }
 
 func TestDetectCheckPublicationPropagatesEvaluationFailure(t *testing.T) {
+	t.Parallel()
 	wantErr := errors.New("head docs tree failed")
 	_, _, err := detectCheckPublication(
 		context.Background(),
@@ -80,6 +83,7 @@ func TestDetectCheckPublicationPropagatesEvaluationFailure(t *testing.T) {
 }
 
 func TestDetectCheckPublicationSkipsComparisonWithoutStableBase(t *testing.T) {
+	t.Parallel()
 	wantErr := errors.New("must not inspect local tree")
 	for _, test := range []struct {
 		name           string
@@ -105,6 +109,7 @@ func TestDetectCheckPublicationSkipsComparisonWithoutStableBase(t *testing.T) {
 }
 
 func TestDetectCheckRelationPropagatesEvaluationFailures(t *testing.T) {
+	t.Parallel()
 	resolveErr := errors.New("resolve failed")
 	distanceErr := errors.New("distance failed")
 	for _, test := range []struct {
@@ -125,6 +130,7 @@ func TestDetectCheckRelationPropagatesEvaluationFailures(t *testing.T) {
 }
 
 func TestDetectCheckRelationKeepsMissingCommitAsPolicyResult(t *testing.T) {
+	t.Parallel()
 	known, behind, ahead, err := detectCheckRelation(context.Background(), checkCanonical{}, "base", "head")
 	if err != nil || known || behind != 0 || ahead != 0 {
 		t.Fatalf("relation = (%t, %d, %d, %v), want (false, 0, 0, nil)", known, behind, ahead, err)
@@ -132,6 +138,7 @@ func TestDetectCheckRelationKeepsMissingCommitAsPolicyResult(t *testing.T) {
 }
 
 func TestCloneMissingHasActionableMachineCode(t *testing.T) {
+	t.Parallel()
 	err := newCloneMissingError("/tmp/canonical")
 	if got := machineErrorCode(err); got != codeCloneMissing {
 		t.Fatalf("machine code = %q, want %q", got, codeCloneMissing)

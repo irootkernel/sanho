@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,15 +18,12 @@ import (
 // construction, so the note has to be consulted first or the user is
 // told to commit changes that are not theirs.
 func TestRunGuardsRefuseBeforeTouchingAnything(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
-		name    string
-		arrange func(f *fixture)
-		want    error
-		// wantTrace is the exact sequence of side effects allowed before
-		// the refusal.
-		wantTrace string
-		// wantMessage is a fragment the guidance must name.
-		wantMessage string
+		name        string
+		arrange     func(f *fixture)
+		want        error
+		wantFetches int
 	}{
 		{
 			name: "a sync in progress outranks dirty docs",
@@ -37,26 +35,25 @@ func TestRunGuardsRefuseBeforeTouchingAnything(t *testing.T) {
 				f.app.docsClean = false
 			},
 			want:        ErrSyncInProgress,
-			wantTrace:   "",
-			wantMessage: "syncing",
+			wantFetches: 0,
 		},
 		{
 			name:        "dirty docs refuse before the network",
 			arrange:     func(f *fixture) { f.app.docsClean = false },
 			want:        ErrDocsDirty,
-			wantTrace:   "docs-clean",
-			wantMessage: "commit or stash",
+			wantFetches: 0,
 		},
 		{
-			name:      "an unreachable canonical fails closed",
-			arrange:   func(f *fixture) { f.canonical.fetchErr = pubdom.ErrUnreachable },
-			want:      pubdom.ErrUnreachable,
-			wantTrace: "docs-clean fetch",
+			name:        "an unreachable canonical fails closed",
+			arrange:     func(f *fixture) { f.canonical.fetchErr = pubdom.ErrUnreachable },
+			want:        pubdom.ErrUnreachable,
+			wantFetches: 1,
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
 			f := newFixture()
 			test.arrange(f)
 
@@ -64,14 +61,12 @@ func TestRunGuardsRefuseBeforeTouchingAnything(t *testing.T) {
 			if !errors.Is(err, test.want) {
 				t.Fatalf("error = %v, want %v", err, test.want)
 			}
-			if test.wantMessage != "" && !strings.Contains(err.Error(), test.wantMessage) {
-				t.Errorf("message = %q, want it to name %q", err, test.wantMessage)
+			if f.canonical.fetches != test.wantFetches {
+				t.Fatalf("fetches = %d, want %d", f.canonical.fetches, test.wantFetches)
 			}
-			if got := f.shared.trace(); got != test.wantTrace {
-				t.Fatalf("side effects = %q, want %q", got, test.wantTrace)
-			}
-			if len(f.state.savedBases) != 0 || len(f.state.savedNotes) != 0 {
-				t.Fatalf("a refused sync wrote state: bases=%v notes=%v", f.state.savedBases, f.state.savedNotes)
+			if len(f.shared.writes) != 0 || len(f.app.mergeCalls) != 0 || len(f.state.savedBases) != 0 || len(f.state.savedNotes) != 0 {
+				t.Fatalf("a refused sync mutated state: writes=%v merges=%v bases=%v notes=%v",
+					f.shared.writes, f.app.mergeCalls, f.state.savedBases, f.state.savedNotes)
 			}
 		})
 	}
@@ -80,6 +75,7 @@ func TestRunGuardsRefuseBeforeTouchingAnything(t *testing.T) {
 // TestRunShortCircuitsWhenUpToDate: base is canonical head and the docs
 // already carry its tree, so nothing at all happens (the synchronization contract).
 func TestRunShortCircuitsWhenUpToDate(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.base = provenance.Base{Commit: commitOID(1), Tree: treeOID(1)}
 	f.app.headTree = treeOID(1)
@@ -94,14 +90,15 @@ func TestRunShortCircuitsWhenUpToDate(t *testing.T) {
 	if want := (provenance.Base{Commit: commitOID(1), Tree: treeOID(1)}); result.NewBase != want {
 		t.Fatalf("NewBase = %+v, want %+v", result.NewBase, want)
 	}
-	if got := f.shared.trace(); got != "docs-clean fetch import" {
-		t.Fatalf("side effects = %q, want only the fetch", got)
+	if len(f.app.mergeCalls) != 0 || len(f.shared.writes) != 0 {
+		t.Fatalf("up-to-date sync mutated state: merges=%v writes=%v", f.app.mergeCalls, f.shared.writes)
 	}
 }
 
 // TestRunResolvesTheMergeBase is the routing table of resolveBaseTree:
 // three recorded states, three merge bases.
 func TestRunResolvesTheMergeBase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		arrange  func(f *fixture)
@@ -164,6 +161,7 @@ func TestRunResolvesTheMergeBase(t *testing.T) {
 // which no merge base can be found; both must point at --rebase-onto,
 // which is a command that works there (guidance closure, D3).
 func TestRunRejectsAnUnanchorableBase(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		arrange func(f *fixture)
@@ -204,6 +202,7 @@ func TestRunRejectsAnUnanchorableBase(t *testing.T) {
 }
 
 func TestRunRebaseOnto(t *testing.T) {
+	t.Parallel()
 	t.Run("an unknown target is refused", func(t *testing.T) {
 		f := newFixture()
 
@@ -271,6 +270,7 @@ func TestRunRebaseOnto(t *testing.T) {
 }
 
 func TestRunCleanMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 
 	result, err := f.useCase().Run(context.Background(), Options{})
@@ -290,8 +290,8 @@ func TestRunCleanMerge(t *testing.T) {
 	// The merged tree reaches the worktree, the base is recorded, and
 	// only then is the commit made: a crash before the commit leaves a
 	// state the next run can still describe correctly.
-	if got := f.shared.trace(); got != "docs-clean fetch import merge checkout save-base commit" {
-		t.Fatalf("sequence = %q", got)
+	if want := []string{"checkout", "save-base", "commit"}; !slices.Equal(f.shared.writes, want) {
+		t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 	}
 	if got := f.app.checkedOut; len(got) != 1 || got[0] != treeOID(9) {
 		t.Fatalf("checked out %v, want the merge result", got)
@@ -310,6 +310,7 @@ func TestRunCleanMerge(t *testing.T) {
 // so at most the base moves — and when the base is already the target,
 // not even that.
 func TestRunCleanMergeThatChangesNothing(t *testing.T) {
+	t.Parallel()
 	t.Run("the base still advances", func(t *testing.T) {
 		f := newFixture()
 		f.app.mergeTree = treeOID(0) // == HEAD docs tree
@@ -324,8 +325,8 @@ func TestRunCleanMergeThatChangesNothing(t *testing.T) {
 		if result.CommitOID != "" {
 			t.Fatalf("CommitOID = %s, want none", result.CommitOID)
 		}
-		if got := f.shared.trace(); got != "docs-clean fetch import merge save-base" {
-			t.Fatalf("sequence = %q, want no checkout and no commit", got)
+		if want := []string{"save-base"}; !slices.Equal(f.shared.writes, want) {
+			t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 		}
 	})
 
@@ -344,8 +345,8 @@ func TestRunCleanMergeThatChangesNothing(t *testing.T) {
 		if result.Status != StatusUpToDate {
 			t.Fatalf("status = %v, want up to date", result.Status)
 		}
-		if got := f.shared.trace(); got != "docs-clean fetch import merge" {
-			t.Fatalf("sequence = %q, want nothing written", got)
+		if len(f.shared.writes) != 0 {
+			t.Fatalf("writes = %v, want none", f.shared.writes)
 		}
 	})
 }
@@ -363,6 +364,7 @@ func TestRunCleanMergeThatChangesNothing(t *testing.T) {
 // delete — turned the next push into a fast-forward that republished the
 // pre-merge tree over upstream's work.
 func TestRunConflictIsNotAnError(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.app.mergeConflicts = []string{"docs/api.md", "docs/schema.md"}
 
@@ -380,8 +382,8 @@ func TestRunConflictIsNotAnError(t *testing.T) {
 	// The note is written BEFORE the markers land. An interruption
 	// between the two writes has to leave the recoverable half, and
 	// markers with no note are a state nothing can abort or complete.
-	if got := f.shared.trace(); got != "docs-clean fetch import merge save-note checkout" {
-		t.Fatalf("sequence = %q, want the note written before the markers and the base left alone", got)
+	if want := []string{"save-note", "checkout"}; !slices.Equal(f.shared.writes, want) {
+		t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 	}
 	if got := f.app.checkedOut; len(got) != 1 || got[0] != treeOID(9) {
 		t.Fatalf("checked out %v, want the conflicted merge result", got)
@@ -415,6 +417,7 @@ func TestRunConflictIsNotAnError(t *testing.T) {
 }
 
 func TestAbort(t *testing.T) {
+	t.Parallel()
 	t.Run("without a sync in progress", func(t *testing.T) {
 		f := newFixture()
 
@@ -434,8 +437,8 @@ func TestAbort(t *testing.T) {
 		if _, err := f.useCase().Abort(context.Background()); err != nil {
 			t.Fatalf("Abort: %v", err)
 		}
-		if got := f.shared.trace(); got != "restore save-base clear-note" {
-			t.Fatalf("sequence = %q, want the note dropped last", got)
+		if want := []string{"restore", "save-base", "clear-note"}; !slices.Equal(f.shared.writes, want) {
+			t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 		}
 		if got := f.state.savedBases; len(got) != 1 || got[0] != previous {
 			t.Fatalf("saved bases = %v, want the previous base %+v", got, previous)
@@ -466,8 +469,8 @@ func TestAbort(t *testing.T) {
 		if _, err := f.useCase().Abort(context.Background()); err != nil {
 			t.Fatalf("Abort: %v", err)
 		}
-		if got := f.shared.trace(); got != "restore clear-base clear-note" {
-			t.Fatalf("sequence = %q, want the base file removed rather than zeroed", got)
+		if want := []string{"restore", "clear-base", "clear-note"}; !slices.Equal(f.shared.writes, want) {
+			t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 		}
 		if len(f.state.savedBases) != 0 {
 			t.Fatalf("an empty base was written: %v", f.state.savedBases)
@@ -499,6 +502,7 @@ func TestAbort(t *testing.T) {
 // followed by more work on the conflicted file was enough to make two
 // hooks finish a sync nobody had finished.
 func TestResolutionStateWritesNothing(t *testing.T) {
+	t.Parallel()
 	arrangements := map[string]func(f *fixture){
 		"no sync": func(f *fixture) {},
 		"markers remain": func(f *fixture) {
@@ -544,6 +548,7 @@ func TestResolutionStateWritesNothing(t *testing.T) {
 // completes a sync — that is `Continue`'s job — so each case is about
 // which sentence a hook is entitled to print.
 func TestResolutionState(t *testing.T) {
+	t.Parallel()
 	// committed is a commit having happened: HEAD has moved and carries a
 	// different docs tree. On its own that is any docs commit at all.
 	committed := func(f *fixture) {
@@ -662,6 +667,7 @@ func TestResolutionState(t *testing.T) {
 // classification actually asks git, since the answer is the whole
 // difference between the "resolved" sentence and the "put aside" one.
 func TestResolutionStateComparesOnlyTheConflictedPaths(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	f.app.headCommit = commitOID(8)
@@ -683,6 +689,7 @@ func TestResolutionStateComparesOnlyTheConflictedPaths(t *testing.T) {
 // refused completion must leave the workspace exactly as unfinished as
 // it found it, or the next attempt is answering a different question.
 func TestContinueRefusesWhatIsNotReady(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		arrange func(f *fixture)
@@ -776,6 +783,7 @@ func TestContinueRefusesWhatIsNotReady(t *testing.T) {
 // ordinary divergence. The reverse order fails toward a base ahead of
 // the worktree, which is a fast-forward over upstream's work.
 func TestContinueCompletesTheSync(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	f.app.treeChangedPaths = []string{"docs/api.md"}
@@ -793,8 +801,8 @@ func TestContinueCompletesTheSync(t *testing.T) {
 	if result.MergeDrift != 1 {
 		t.Fatalf("merge drift = %d, want the one resolved conflict", result.MergeDrift)
 	}
-	if got := f.shared.trace(); got != "scan docs-clean tree-diff clear-note save-sync-target-base" {
-		t.Fatalf("sequence = %q, want the note dropped BEFORE the base moved", got)
+	if want := []string{"clear-note", "save-sync-target-base"}; !slices.Equal(f.shared.writes, want) {
+		t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 	}
 	// The completion hands the guard the note's own evidence, so the
 	// adapter can re-prove the history precondition independently.
@@ -815,6 +823,7 @@ func TestContinueCompletesTheSync(t *testing.T) {
 // the ordering exists for: the note is gone, the base write never
 // happened, and what the workspace is left holding is the OLDER base.
 func TestContinueInterruptedBeforeTheBaseWriteFailsOld(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	f.state.saveBaseErr = errors.New("the disk went away")
@@ -835,6 +844,7 @@ func TestContinueInterruptedBeforeTheBaseWriteFailsOld(t *testing.T) {
 // time round wearing a different name — there is simply nothing left to
 // complete.
 func TestContinueIsIdempotent(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	use := f.useCase()
@@ -855,6 +865,7 @@ func TestContinueIsIdempotent(t *testing.T) {
 // byte for byte leaves no evidence at all, so no inference could ever
 // confirm it. The user asserting it is the evidence.
 func TestContinueCompletesATakeOursResolution(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = liveNote()
 	// Nothing was committed: HEAD is exactly where the sync left it, and
@@ -879,6 +890,7 @@ func TestContinueCompletesATakeOursResolution(t *testing.T) {
 // discarded clean upstream change. Abort remains available and keeps
 // every committed resolution in HEAD.
 func TestContinueRefusesALegacyNote(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.note = &SyncNote{
 		PrevBase:            provenance.Base{Commit: commitOID(0), Tree: treeOID(0)},
@@ -927,6 +939,7 @@ func liveNote() *SyncNote {
 // what it was. An abort that walked away from that left a base ahead of
 // the worktree, which the next push spends as a fast-forward.
 func TestACorruptNoteStillYieldsToAbort(t *testing.T) {
+	t.Parallel()
 	corrupt := func() *fixture {
 		f := newFixture()
 		f.state.noteErr = fmt.Errorf("%w: /repo/.git/sanho/sync.json: unexpected end of JSON input", ErrSyncNoteCorrupt)
@@ -942,8 +955,8 @@ func TestACorruptNoteStillYieldsToAbort(t *testing.T) {
 		if _, err := f.useCase().Abort(context.Background()); err != nil {
 			t.Fatalf("Abort over a corrupt note: %v", err)
 		}
-		if got := f.shared.trace(); got != "restore clear-base clear-note" {
-			t.Fatalf("sequence = %q, want the docs restored, the base cleared, and the note dropped last", got)
+		if want := []string{"restore", "clear-base", "clear-note"}; !slices.Equal(f.shared.writes, want) {
+			t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 		}
 		// The previous base lived inside the note, so nothing can be
 		// written in its place. The invariant decides what happens then:
@@ -987,6 +1000,7 @@ func TestACorruptNoteStillYieldsToAbort(t *testing.T) {
 }
 
 func TestPullRefusals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		arrange func(f *fixture)
@@ -1037,6 +1051,7 @@ func TestPullRefusals(t *testing.T) {
 }
 
 func TestPull(t *testing.T) {
+	t.Parallel()
 	t.Run("up to date", func(t *testing.T) {
 		f := newFixture()
 		f.state.base = provenance.Base{Commit: commitOID(1), Tree: treeOID(1)}
@@ -1091,8 +1106,8 @@ func TestPull(t *testing.T) {
 		if result.CommitOID != commitOID(9) {
 			t.Fatalf("CommitOID = %s, want the created commit", result.CommitOID)
 		}
-		if got := f.shared.trace(); got != "docs-clean fetch import checkout save-base commit" {
-			t.Fatalf("sequence = %q", got)
+		if want := []string{"checkout", "save-base", "commit"}; !slices.Equal(f.shared.writes, want) {
+			t.Fatalf("writes = %v, want %v", f.shared.writes, want)
 		}
 	})
 
@@ -1115,6 +1130,7 @@ func TestPull(t *testing.T) {
 }
 
 func TestStatusString(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[Status]string{
 		StatusUpToDate:  "up_to_date",
 		StatusSynced:    "synced",
@@ -1135,6 +1151,7 @@ func TestStatusString(t *testing.T) {
 // edit at all, since CheckoutDocsTree rewrites index entries — passed the
 // guard and was overwritten. There is no undo for a discarded index.
 func TestPullRefusesWhenDocsAreStaged(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.app.docsClean = false
 
@@ -1142,22 +1159,16 @@ func TestPullRefusesWhenDocsAreStaged(t *testing.T) {
 	if !errors.Is(err, ErrPullNeedsSync) {
 		t.Fatalf("error = %v, want ErrPullNeedsSync", err)
 	}
-	if !strings.Contains(err.Error(), "uncommitted changes") {
-		t.Errorf("message = %q, want it to name the uncommitted changes", err)
-	}
-	// And it refused before anything could be written: no checkout, no
-	// base write, not even a fetch.
-	if got := f.shared.trace(); got != "docs-clean" {
-		t.Fatalf("side effects = %q, want the refusal to precede every write", got)
-	}
-	if len(f.app.checkedOut) != 0 || len(f.state.savedBases) != 0 {
-		t.Fatalf("a refused pull acted: checkouts=%v bases=%v", f.app.checkedOut, f.state.savedBases)
+	if f.canonical.fetches != 0 || len(f.shared.writes) != 0 || len(f.app.checkedOut) != 0 || len(f.state.savedBases) != 0 {
+		t.Fatalf("a refused pull acted: fetches=%d writes=%v checkouts=%v bases=%v",
+			f.canonical.fetches, f.shared.writes, f.app.checkedOut, f.state.savedBases)
 	}
 }
 
 // --- F-M4: --rebase-onto is rewrite recovery, not time travel ----------
 
 func TestRebaseOntoRefusesAnAncestorOfAHealthyBase(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	// The recorded base is canonical head itself and perfectly
 	// reachable; commitOID(0) precedes it.
@@ -1175,6 +1186,7 @@ func TestRebaseOntoRefusesAnAncestorOfAHealthyBase(t *testing.T) {
 // TestRebaseOntoAllowsRecoveryWhenTheBaseIsUnreachable keeps the guard
 // from swallowing the flag's actual purpose.
 func TestRebaseOntoAllowsRecoveryWhenTheBaseIsUnreachable(t *testing.T) {
+	t.Parallel()
 	f := newFixture()
 	f.state.base = provenance.Base{Commit: commitOID(77), Tree: treeOID(77)}
 

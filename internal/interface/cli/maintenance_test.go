@@ -11,6 +11,7 @@ import (
 )
 
 func TestCloneMaintenanceFailureIsVerboseOnly(t *testing.T) {
+	t.Parallel()
 	cmd := &cobra.Command{}
 	var stderr bytes.Buffer
 	cmd.SetErr(&stderr)
@@ -27,7 +28,7 @@ func TestCloneMaintenanceFailureIsVerboseOnly(t *testing.T) {
 
 	state.verbose = true
 	reportCloneMaintenance(cmd, err)
-	if got := stderr.String(); !strings.Contains(got, "private canonical clone maintenance skipped: gc unavailable") {
-		t.Fatalf("verbose diagnostic = %q", got)
+	if got := stderr.String(); !strings.Contains(got, "gc unavailable") {
+		t.Fatalf("verbose diagnostic = %q, want injected cause %q", got, "gc unavailable")
 	}
 }

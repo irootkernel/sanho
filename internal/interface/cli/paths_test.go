@@ -9,6 +9,7 @@ import (
 )
 
 func TestCanonicalFilesystemPathResolvesSymlinkedWorkspaceRoot(t *testing.T) {
+	t.Parallel()
 	realRoot := filepath.Join(t.TempDir(), "workspace")
 	if err := os.Mkdir(realRoot, 0755); err != nil {
 		t.Fatal(err)
@@ -35,6 +36,7 @@ func TestCanonicalFilesystemPathResolvesSymlinkedWorkspaceRoot(t *testing.T) {
 }
 
 func TestPruneWorkspaceAliasesKeepsCanonicalRowAndOtherWorkspace(t *testing.T) {
+	t.Parallel()
 	realRoot := filepath.Join(t.TempDir(), "workspace")
 	if err := os.Mkdir(realRoot, 0755); err != nil {
 		t.Fatal(err)

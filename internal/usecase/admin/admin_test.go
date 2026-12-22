@@ -148,6 +148,7 @@ func newQuery() (*StatusQuery, *fakeCanonical, *fakePreview) {
 }
 
 func TestRunReportsPendingLocalPublication(t *testing.T) {
+	t.Parallel()
 	query, _, _ := newQuery()
 	query.Local = fakeLocal{tree: oid(20)}
 
@@ -162,6 +163,7 @@ func TestRunReportsPendingLocalPublication(t *testing.T) {
 }
 
 func TestRunReportsLocalReadiness(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		state     fakeState
@@ -239,6 +241,7 @@ func TestRunReportsLocalReadiness(t *testing.T) {
 }
 
 func TestRunLeavesPublicationUnknownWithoutAStableBaseComparison(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		state   fakeState
@@ -269,6 +272,7 @@ func TestRunLeavesPublicationUnknownWithoutAStableBaseComparison(t *testing.T) {
 }
 
 func TestRunReportsTheOrdinaryCase(t *testing.T) {
+	t.Parallel()
 	query, canonical, preview := newQuery()
 
 	report, err := query.Run(context.Background())
@@ -299,6 +303,7 @@ func TestRunReportsTheOrdinaryCase(t *testing.T) {
 }
 
 func TestRunRefreshFetchesFirstAndPropagatesFailure(t *testing.T) {
+	t.Parallel()
 	query, canonical, _ := newQuery()
 	query.Refresh = true
 
@@ -318,6 +323,7 @@ func TestRunRefreshFetchesFirstAndPropagatesFailure(t *testing.T) {
 }
 
 func TestRunReportsAnEmptyCanonicalWithoutARelation(t *testing.T) {
+	t.Parallel()
 	query, canonical, preview := newQuery()
 	canonical.empty = true
 
@@ -342,6 +348,7 @@ func TestRunReportsAnEmptyCanonicalWithoutARelation(t *testing.T) {
 // A base the clone cannot resolve — history rewritten, or a fetch that
 // never happened — is reported as unknown rather than as behind 0.
 func TestRunReportsAnUnresolvableBaseAsUnknown(t *testing.T) {
+	t.Parallel()
 	query, canonical, preview := newQuery()
 	canonical.known = map[string]bool{headCommit: true}
 
@@ -361,6 +368,7 @@ func TestRunReportsAnUnresolvableBaseAsUnknown(t *testing.T) {
 }
 
 func TestRunFailsClosedOnAnUnreadableBaseFile(t *testing.T) {
+	t.Parallel()
 	query, _, _ := newQuery()
 	query.State = fakeState{loadErr: errors.New("base file is corrupt")}
 
@@ -371,6 +379,7 @@ func TestRunFailsClosedOnAnUnreadableBaseFile(t *testing.T) {
 }
 
 func TestRunComputesSiblingRelations(t *testing.T) {
+	t.Parallel()
 	query, _, _ := newQuery()
 	updated := time.Date(2026, 8, 7, 9, 14, 0, 0, time.UTC)
 	query.Registry = fakeRegistry{entries: []SiblingEntry{
@@ -412,6 +421,7 @@ func TestRunComputesSiblingRelations(t *testing.T) {
 // A sibling reporting exactly our base is "same" without consulting the
 // clone at all — equal OIDs are equal wherever you stand.
 func TestRunReportsAnIdenticalSiblingAsSameWithoutTheClone(t *testing.T) {
+	t.Parallel()
 	query, canonical, _ := newQuery()
 	canonical.known = map[string]bool{baseCommit: true, headCommit: true}
 	query.Registry = fakeRegistry{entries: []SiblingEntry{
@@ -430,6 +440,7 @@ func TestRunReportsAnIdenticalSiblingAsSameWithoutTheClone(t *testing.T) {
 // A registry that cannot be read costs the sibling table, not the
 // report: the registry is observational (D4).
 func TestRunSurvivesAnUnreadableRegistry(t *testing.T) {
+	t.Parallel()
 	query, _, _ := newQuery()
 	query.Registry = fakeRegistry{status: SiblingsUnreadable}
 
@@ -446,6 +457,7 @@ func TestRunSurvivesAnUnreadableRegistry(t *testing.T) {
 }
 
 func TestDescribeDistance(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		behind, ahead int
 		want          string
@@ -463,6 +475,7 @@ func TestDescribeDistance(t *testing.T) {
 }
 
 func TestRunReportsSyncInProgress(t *testing.T) {
+	t.Parallel()
 	query, _, _ := newQuery()
 	query.State = fakeState{
 		base:       provenance.Base{Commit: baseCommit, Tree: baseTree},
@@ -480,6 +493,7 @@ func TestRunReportsSyncInProgress(t *testing.T) {
 }
 
 func TestRunReportsConflictPreview(t *testing.T) {
+	t.Parallel()
 	query, _, preview := newQuery()
 	preview.clean = false
 	preview.conflicts = []string{"docs/api.md", "docs/schema.md"}

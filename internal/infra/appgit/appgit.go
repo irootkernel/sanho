@@ -261,68 +261,17 @@ func (r *Repo) CommitTrailers(ctx context.Context, tip string, maxCount int) ([]
 	if res.ExitCode != 0 {
 		return nil, nil
 	}
-	return parseCommitTrailers(string(res.Stdout)), nil
+	return provenance.ParseCommitTrailerLog(string(res.Stdout)), nil
 }
 
 // commitRecordFormat emits, per commit, the OID, a newline, the raw
-// message, and a NUL terminator. commitRecordSeparator is that
-// terminator as the parser sees it.
+// message, and a NUL terminator matching provenance.CommitRecordSeparator.
 //
 // The format asks git for the NUL with its own `%x00` escape rather than
 // embedding a literal one, because a literal NUL in an argv string is
 // the C string terminator: exec would silently truncate the format there
 // and every commit would run together with no separator at all.
-const (
-	commitRecordFormat    = "%H%n%B%x00"
-	commitRecordSeparator = "\x00"
-)
-
-// trailerKeys are the keys the scan accepts, in priority order.
-var trailerKeys = []string{
-	provenance.TrailerBase,
-	provenance.TrailerBaseTree,
-	provenance.LegacyTrailerVersion,
-}
-
-// parseCommitTrailers turns the log output into one CommitTrailers per
-// commit, newest first.
-//
-// The parse is deliberately simple: a trailer is a line that starts with
-// one of the three keys followed by a colon. Git's own trailer rules are
-// richer (block detection, folding, separators), but a stricter parser
-// would reject trailers that a looser one accepts, and these values are
-// a recovery source rather than a gate input (the provenance contract) — reading one that
-// git would not call a trailer is harmless, while missing one that git
-// would costs a recoverable base.
-func parseCommitTrailers(out string) []provenance.CommitTrailers {
-	var commits []provenance.CommitTrailers
-
-	for _, record := range strings.Split(out, commitRecordSeparator) {
-		record = strings.TrimLeft(record, "\n")
-		if strings.TrimSpace(record) == "" {
-			continue
-		}
-		header, body, _ := strings.Cut(record, "\n")
-
-		commit := provenance.CommitTrailers{
-			Commit: strings.TrimSpace(header),
-			Values: map[string][]string{},
-		}
-		for _, line := range strings.Split(body, "\n") {
-			line = strings.TrimRight(line, "\r")
-			for _, key := range trailerKeys {
-				value, ok := strings.CutPrefix(line, key+":")
-				if !ok {
-					continue
-				}
-				commit.Values[key] = append(commit.Values[key], strings.TrimSpace(value))
-				break
-			}
-		}
-		commits = append(commits, commit)
-	}
-	return commits
-}
+const commitRecordFormat = "%H%n%B%x00"
 
 // IndexDocsTree returns the docs tree OID of the CURRENT index — the
 // tree the commit being prepared will carry, which is the first input of

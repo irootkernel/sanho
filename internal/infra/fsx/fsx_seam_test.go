@@ -10,6 +10,7 @@ import (
 )
 
 func TestLockOptionsZeroDefaults(t *testing.T) {
+	t.Parallel()
 	timeout, poll := (LockOptions{}).resolve()
 	if timeout != DefaultLockTimeout {
 		t.Fatalf("default timeout = %v, want %v", timeout, DefaultLockTimeout)
@@ -35,6 +36,7 @@ func TestLockOptionsZeroDefaults(t *testing.T) {
 }
 
 func TestWithFlockOptionsHonorsCustomTimeout(t *testing.T) {
+	t.Parallel()
 	lockPath := filepath.Join(t.TempDir(), "state.lock")
 	held := make(chan struct{})
 	release := make(chan struct{})

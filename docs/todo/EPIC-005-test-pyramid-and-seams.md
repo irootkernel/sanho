@@ -503,20 +503,20 @@ permissions.
 and make `test-unit` / `test-deploy-unit` pure, parallel, zero-subprocess,
 network-free suites.
 
-- [ ] Split `UNIT_PACKAGES` and `INT_INTERNAL_PACKAGES` in `Makefile`, update
+- [x] Split `UNIT_PACKAGES` and `INT_INTERNAL_PACKAGES` in `Makefile`, update
   `test-package-ownership` to enforce complete union and empty intersection, add
   `NO_NETWORK_ENV` and `-skip '^TestDeploy'` to `test-unit`, and add
   `test-deploy-unit` (`-run '^TestDeploy'`) (TSO-10, TSO-11).
-- [ ] Convert all `unit`-tier prose, `--help`, retired template wording,
+- [x] Convert all `unit`-tier prose, `--help`, retired template wording,
   `errors.go` re-parsing, `discoveryGitFunc`, `sync_inspect_test.go` (to an
   in-memory `CompletionReader` fake), and `journal.trace()` tests per Section
   3.1 (TSO-05, TSO-06).
-- [ ] Promote pure commit-trailer NUL-log parsing (`ParseCommitTrailerLog`) and
+- [x] Promote pure commit-trailer NUL-log parsing (`ParseCommitTrailerLog`) and
   its 6 tests from `internal/infra/appgit` to `internal/domain/provenance`
   (TSO-06).
-- [ ] Replace `time.Sleep` and `elapsed >=` assertions in `fsx_test.go` with
+- [x] Replace `time.Sleep` and `elapsed >=` assertions in `fsx_test.go` with
   deterministic channels and millisecond `LockOptions` (TSO-01).
-- [ ] Add `TestDeployScanAtMaxScanSizeBoundary` (`markers_deploy_test.go`) and
+- [x] Add `TestDeployScanAtMaxScanSizeBoundary` (`markers_deploy_test.go`) and
   `TestDeployConcurrentRunWithEnvStress` (`concurrency_deploy_test.go`), replace
   any remaining `t.Setenv` with `cli.Env`, and enable `t.Parallel()` across
   `UNIT_PACKAGES` (TSO-06, TSO-10).

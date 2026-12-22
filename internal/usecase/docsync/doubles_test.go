@@ -19,9 +19,9 @@ import (
 // routes, --rebase-onto, the note lifecycle, and which writes happen in
 // which order.
 //
-// All three doubles share one journal, so a test can assert not just
-// that a write happened but that it happened after the write it depends
-// on.
+// All three doubles share one mutationLog so crash-safety tests can
+// assert write ordering (e.g. note written before markers, note cleared
+// before base advanced) without coupling to internal read-port call order.
 
 func commitOID(n int) string { return fmt.Sprintf("%040x", 0x1000+n) }
 func treeOID(n int) string   { return fmt.Sprintf("%040x", 0x2000+n) }
@@ -30,19 +30,20 @@ func treeOID(n int) string   { return fmt.Sprintf("%040x", 0x2000+n) }
 // of a workspace with no recorded base.
 var emptyTreeOID = fmt.Sprintf("%040x", 0)
 
-type journal struct{ steps []string }
+type mutationLog struct{ writes []string }
 
-func (j *journal) record(step string) { j.steps = append(j.steps, step) }
-func (j *journal) trace() string      { return strings.Join(j.steps, " ") }
+func (m *mutationLog) record(step string) { m.writes = append(m.writes, step) }
 
 type mergeCall struct{ base, ours, theirs string }
 
 type fakeCanonical struct {
-	*journal
+	*mutationLog
 
 	headCommit string
 	headTree   string
 	fetchErr   error
+	fetches    int
+	imports    int
 	// known lists commits that resolve in canonical, reachable those
 	// that are also part of head's history, and byTree maps a docs tree
 	// to the commit carrying it (re-anchoring).
@@ -52,7 +53,7 @@ type fakeCanonical struct {
 }
 
 func (c *fakeCanonical) Fetch(ctx context.Context) error {
-	c.record("fetch")
+	c.fetches++
 	return c.fetchErr
 }
 
@@ -61,7 +62,7 @@ func (c *fakeCanonical) Head(ctx context.Context) (string, string, error) {
 }
 
 func (c *fakeCanonical) FetchIntoApp(ctx context.Context) (string, error) {
-	c.record("import")
+	c.imports++
 	return c.headCommit, nil
 }
 
@@ -79,7 +80,7 @@ func (c *fakeCanonical) FindCommitByDocsTree(ctx context.Context, tree string) (
 }
 
 type fakeApp struct {
-	*journal
+	*mutationLog
 
 	docsClean    bool
 	headCommit   string
@@ -120,7 +121,6 @@ type fakeApp struct {
 type diffCall struct{ from, to, paths string }
 
 func (a *fakeApp) DocsClean(ctx context.Context) (bool, error) {
-	a.record("docs-clean")
 	return a.docsClean, nil
 }
 
@@ -143,7 +143,6 @@ func (a *fakeApp) CommitTree(ctx context.Context, commit string) (string, error)
 }
 
 func (a *fakeApp) MergeDocs(ctx context.Context, baseTree, oursTree, theirsTree string) (string, []string, bool, error) {
-	a.record("merge")
 	a.mergeCalls = append(a.mergeCalls, mergeCall{base: baseTree, ours: oursTree, theirs: theirsTree})
 	if len(a.mergeConflicts) > 0 {
 		return a.mergeTree, a.mergeConflicts, false, nil
@@ -170,7 +169,6 @@ func (a *fakeApp) CommitDocs(ctx context.Context, message string) (string, error
 }
 
 func (a *fakeApp) ScanWorktreeDocsForMarkers(ctx context.Context) ([]string, error) {
-	a.record("scan")
 	return a.markerPaths, nil
 }
 
@@ -180,7 +178,6 @@ func (a *fakeApp) ScanWorktreeDocsForMarkers(ctx context.Context) ([]string, err
 // orchestration under test needs: whether the answer is yes or no, not
 // how git arrives at it.
 func (a *fakeApp) DocsPathsChangedBetween(ctx context.Context, fromTree, toTree string, paths []string) (bool, error) {
-	a.record("diff-paths")
 	a.diffCalls = append(a.diffCalls, diffCall{from: fromTree, to: toTree, paths: strings.Join(paths, ",")})
 	if a.diffErr != nil {
 		return false, a.diffErr
@@ -199,7 +196,6 @@ func (a *fakeApp) DocsPathsChangedBetween(ctx context.Context, fromTree, toTree 
 // DocsTreeChangedPaths returns the configured repository-relative paths
 // for the `--continue` merge-result guard.
 func (a *fakeApp) DocsTreeChangedPaths(ctx context.Context, fromTree, toTree string) ([]string, error) {
-	a.record("tree-diff")
 	if fromTree == "" || toTree == "" || fromTree == toTree {
 		return nil, nil
 	}
@@ -210,7 +206,6 @@ func (a *fakeApp) DocsTreeChangedPaths(ctx context.Context, fromTree, toTree str
 // "a->b" to the answer; anything unlisted is "not an ancestor", which is
 // the conservative reading and the one the refusal tests want.
 func (a *fakeApp) IsAncestor(ctx context.Context, first, second string) (bool, error) {
-	a.record("is-ancestor")
 	if a.ancestryErr != nil {
 		return false, a.ancestryErr
 	}
@@ -218,7 +213,7 @@ func (a *fakeApp) IsAncestor(ctx context.Context, first, second string) (bool, e
 }
 
 type fakeState struct {
-	*journal
+	*mutationLog
 
 	base    provenance.Base
 	hasBase bool
@@ -233,6 +228,7 @@ type fakeState struct {
 	savedBases      []provenance.Base
 	savedNotes      []SyncNote
 	completionHeads []string
+	baseCleared     int
 	noteCleared     int
 }
 
@@ -266,6 +262,7 @@ func (s *fakeState) SaveSyncTargetBase(ctx context.Context, base provenance.Base
 
 func (s *fakeState) ClearBase() error {
 	s.record("clear-base")
+	s.baseCleared++
 	s.base, s.hasBase = provenance.Base{}, false
 	return nil
 }
@@ -300,23 +297,23 @@ type fixture struct {
 	canonical *fakeCanonical
 	app       *fakeApp
 	state     *fakeState
-	shared    *journal
+	shared    *mutationLog
 }
 
 func newFixture() *fixture {
-	shared := &journal{}
+	shared := &mutationLog{}
 	f := &fixture{
 		shared: shared,
 		canonical: &fakeCanonical{
-			journal:    shared,
-			headCommit: commitOID(1),
-			headTree:   treeOID(1),
-			known:      map[string]bool{commitOID(0): true, commitOID(1): true},
-			reachable:  map[string]bool{commitOID(0): true, commitOID(1): true},
-			byTree:     map[string]string{treeOID(0): commitOID(0), treeOID(1): commitOID(1)},
+			mutationLog: shared,
+			headCommit:  commitOID(1),
+			headTree:    treeOID(1),
+			known:       map[string]bool{commitOID(0): true, commitOID(1): true},
+			reachable:   map[string]bool{commitOID(0): true, commitOID(1): true},
+			byTree:      map[string]string{treeOID(0): commitOID(0), treeOID(1): commitOID(1)},
 		},
 		app: &fakeApp{
-			journal:      shared,
+			mutationLog:  shared,
 			docsClean:    true,
 			headCommit:   commitOID(7),
 			headTree:     treeOID(0),
@@ -330,9 +327,9 @@ func newFixture() *fixture {
 			commitOID: commitOID(9),
 		},
 		state: &fakeState{
-			journal: shared,
-			base:    provenance.Base{Commit: commitOID(0), Tree: treeOID(0)},
-			hasBase: true,
+			mutationLog: shared,
+			base:        provenance.Base{Commit: commitOID(0), Tree: treeOID(0)},
+			hasBase:     true,
 		},
 	}
 	return f

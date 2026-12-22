@@ -17,6 +17,7 @@ import (
 )
 
 func TestOpen_CreatesHomeDirWithPrivatePermissions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	homeDir := filepath.Join(root, "nested", ".sanho")
 
@@ -41,6 +42,7 @@ func TestOpen_CreatesHomeDirWithPrivatePermissions(t *testing.T) {
 }
 
 func TestOpen_TightensExistingLoosePermissions(t *testing.T) {
+	t.Parallel()
 	homeDir := t.TempDir()
 	if err := os.Chmod(homeDir, 0755); err != nil {
 		t.Fatalf("Chmod() error = %v", err)
@@ -60,6 +62,7 @@ func TestOpen_TightensExistingLoosePermissions(t *testing.T) {
 }
 
 func TestRead_FreshHomeReturnsEmptyV2State(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 
 	st, err := f.Read(context.Background())
@@ -83,6 +86,7 @@ func TestRead_FreshHomeReturnsEmptyV2State(t *testing.T) {
 }
 
 func TestObserveProjectsLegacyStateWithoutWritingIt(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	legacy := []byte(`{
   "docs_repos": {"docs": {"ID": "docs", "Path": "/cache/docs", "RepoURL": "ssh://example.test/docs.git"}},
@@ -126,6 +130,7 @@ func TestObserveProjectsLegacyStateWithoutWritingIt(t *testing.T) {
 }
 
 func TestUpdate_RoundTrip(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 
@@ -183,6 +188,7 @@ func TestUpdate_RoundTrip(t *testing.T) {
 }
 
 func TestUpdate_FnErrorAbortsWithoutWriting(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 
@@ -209,6 +215,7 @@ func TestUpdate_FnErrorAbortsWithoutWriting(t *testing.T) {
 }
 
 func TestUpdate_FnErrorAfterPriorSuccessLeavesPriorStateIntact(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 
@@ -241,6 +248,7 @@ func TestUpdate_FnErrorAfterPriorSuccessLeavesPriorStateIntact(t *testing.T) {
 }
 
 func TestRead_CorruptPrimaryRecoversFromBackupAndRestoresPrimary(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 
@@ -282,6 +290,7 @@ func TestRead_CorruptPrimaryRecoversFromBackupAndRestoresPrimary(t *testing.T) {
 }
 
 func TestRead_BothPrimaryAndBackupCorruptErrors(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 
@@ -317,6 +326,7 @@ func TestRead_BothPrimaryAndBackupCorruptErrors(t *testing.T) {
 }
 
 func TestUpdate_ConcurrentGoroutinesAllPersist(t *testing.T) {
+	t.Parallel()
 	f := openT(t)
 	ctx := context.Background()
 

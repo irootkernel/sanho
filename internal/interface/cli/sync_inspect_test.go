@@ -10,11 +10,31 @@ import (
 	"testing"
 
 	"github.com/irootkernel/sanho/internal/domain/provenance"
-	"github.com/irootkernel/sanho/internal/infra/appgit"
-	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 	"github.com/irootkernel/sanho/internal/usecase/docsync"
 )
+
+type memCompletionReader struct {
+	head      string
+	emptyTree string
+}
+
+func (r *memCompletionReader) ScanWorktreeDocsForMarkers(context.Context) ([]string, error) {
+	return nil, nil
+}
+func (r *memCompletionReader) DocsClean(context.Context) (bool, error) { return true, nil }
+func (r *memCompletionReader) HeadCommit(context.Context) (string, error) {
+	return r.head, nil
+}
+func (r *memCompletionReader) IsAncestor(context.Context, string, string) (bool, error) {
+	return true, nil
+}
+func (r *memCompletionReader) WorktreeDocsTree(context.Context) (string, error) {
+	return r.emptyTree, nil
+}
+func (r *memCompletionReader) DocsTreeChangedPaths(context.Context, string, string) ([]string, error) {
+	return nil, nil
+}
 
 type changingInspectionReader struct {
 	docsync.CompletionReader
@@ -29,28 +49,20 @@ func (r *changingInspectionReader) HeadCommit(ctx context.Context) (string, erro
 }
 
 func TestInspectionInvalidatesChangedObservation(t *testing.T) {
+	t.Parallel()
+	initialHead := strings.Repeat("1", 40)
+	nextHead := strings.Repeat("2", 40)
+	emptyTree := strings.Repeat("e", 40)
+
 	for _, change := range []string{"head", "same-note-replacement", "note-content", "note-removal", "note-creation", "corrupt-replacement", "intermediate-head"} {
 		t.Run(change, func(t *testing.T) {
-			t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-			t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-			dir, ctx := t.TempDir(), context.Background()
-			run := gitx.New(dir)
-			git := func(args ...string) string {
-				t.Helper()
-				r, err := run.Run(ctx, args...)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return strings.TrimSpace(string(r.Stdout))
+			t.Parallel()
+			ctx := context.Background()
+			gitDir := filepath.Join(t.TempDir(), ".git")
+			if err := os.MkdirAll(gitDir, 0755); err != nil {
+				t.Fatal(err)
 			}
-			git("init", "-b", "main")
-			git("config", "user.name", "Inspection Test")
-			git("config", "user.email", "inspection@example.test")
-			git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "initial")
-			head := git("rev-parse", "HEAD")
-			emptyTree := git("rev-parse", "HEAD^{tree}")
-			gitDir := filepath.Join(dir, ".git")
-			note := wsstate.SyncNote{Target: provenance.Base{Commit: head, Tree: emptyTree}, MergedTree: emptyTree}
+			note := wsstate.SyncNote{Target: provenance.Base{Commit: initialHead, Tree: emptyTree}, MergedTree: emptyTree}
 			save := func() {
 				t.Helper()
 				if err := wsstate.SaveSyncNote(gitDir, note); err != nil {
@@ -65,15 +77,12 @@ func TestInspectionInvalidatesChangedObservation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			repo, err := appgit.NewInspection(ctx, dir, "docs")
-			if err != nil {
-				t.Fatal(err)
-			}
-			reader := &changingInspectionReader{CompletionReader: repo, beforeHead: func(call int) {
+			mem := &memCompletionReader{head: initialHead, emptyTree: emptyTree}
+			reader := &changingInspectionReader{CompletionReader: mem, beforeHead: func(call int) {
 				if call == 2 {
 					switch change {
 					case "head", "intermediate-head":
-						git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "concurrent")
+						mem.head = nextHead
 					case "same-note-replacement", "note-creation", "corrupt-replacement":
 						save()
 					case "note-content":
@@ -87,7 +96,7 @@ func TestInspectionInvalidatesChangedObservation(t *testing.T) {
 					}
 				}
 				if change == "intermediate-head" && call == 3 {
-					git("update-ref", "refs/heads/main", head)
+					mem.head = initialHead
 				}
 			}}
 			got, err := inspectSync(ctx, reader, gitDir)
@@ -106,7 +115,7 @@ func TestInspectionInvalidatesChangedObservation(t *testing.T) {
 			}
 			var human bytes.Buffer
 			renderSyncInspection(&human, got)
-			for _, evidence := range []string{"Sync state: changed", "HEAD: null", "Sync note: null", "Comparison: null", "Local completion checks ready: false", `Reason: "observation_changed"`, "Recovery ID: null"} {
+			for _, evidence := range []string{"changed", "null", "false", `"observation_changed"`} {
 				if !strings.Contains(human.String(), evidence) {
 					t.Fatalf("changed report lacks %q: %s", evidence, &human)
 				}
@@ -116,6 +125,7 @@ func TestInspectionInvalidatesChangedObservation(t *testing.T) {
 }
 
 func TestInspectionLegacyNullsAndQuotedEvidence(t *testing.T) {
+	t.Parallel()
 	head := strings.Repeat("a", 40)
 	path := "docs/a, \"한글\"\n\t.md"
 	a := docsync.CompletionAssessment{

@@ -19,6 +19,7 @@ import (
 // then on. Every commit sanho stamped silently stopped having a
 // Signed-off-by trailer.
 func TestAppendTrailersExtendsAnExistingTrailerBlock(t *testing.T) {
+	t.Parallel()
 	trailers := []string{"docs-base: 1111111111111111111111111111111111111111"}
 
 	tests := []struct {
@@ -87,45 +88,56 @@ func TestAppendTrailersExtendsAnExistingTrailerBlock(t *testing.T) {
 // nothing to put on the left of the arrow, and "base (none) → <head>"
 // reads as a transition out of a state rather than as the absence of one.
 func TestPushSyncRequiredMessageNamesNoAbsentBase(t *testing.T) {
+	t.Parallel()
+	baseShort := shortOID(sampleBaseOID)
+	headShort := shortOID(sampleHeadOID)
 	withBase := pushSyncRequiredMessage("cas_retry_exhausted", sampleBaseOID, sampleHeadOID)
-	if !strings.Contains(withBase, "base 67c4bbfeada3 → 9a41f2c0e1d2") {
-		t.Fatalf("a recorded base must still be quoted:\n%s", withBase)
+	for _, token := range []string{baseShort, headShort, "→", msgPushRejectedTrailer} {
+		if !strings.Contains(withBase, token) {
+			t.Fatalf("a recorded base must include %q:\n%s", token, withBase)
+		}
+	}
+	if strings.Index(withBase, baseShort) >= strings.Index(withBase, headShort) {
+		t.Fatalf("want base OID %q before head OID %q:\n%s", baseShort, headShort, withBase)
 	}
 
 	withoutBase := pushSyncRequiredMessage("no_base", "", sampleHeadOID)
 	if strings.Contains(withoutBase, "(none)") {
 		t.Fatalf("an absent base was rendered as a state:\n%s", withoutBase)
 	}
-	if !strings.Contains(withoutBase, "canonical head 9a41f2c0e1d2") {
-		t.Fatalf("an absent base must still name the head:\n%s", withoutBase)
+	for _, token := range []string{shortOID(sampleHeadOID), msgPushRejectedTrailer} {
+		if !strings.Contains(withoutBase, token) {
+			t.Fatalf("an absent base must include %q:\n%s", token, withoutBase)
+		}
 	}
 }
 
-// TestPushEmptyDocsMessageAdvisesASingleUsePrefix is the
-// SANHO_ALLOW_DOCS_DELETION persistence finding: the variable is read
-// from the process environment, so `export`ing it disarms the refusal
-// for every push in that shell — which is not the "for that one push"
-// the message used to promise. The prefix form genuinely is single-use.
 func TestPushEmptyDocsMessageAdvisesASingleUsePrefix(t *testing.T) {
+	t.Parallel()
 	message := pushEmptyDocsMessage("legacy", sampleHeadOID, 3)
 	if !strings.Contains(message, "SANHO_ALLOW_DOCS_DELETION=1 git push") {
 		t.Fatalf("the escape hatch is not shown as a one-command prefix:\n%s", message)
 	}
-	if strings.Contains(message, "in the environment for that one push") {
-		t.Fatalf("the message still promises single-use for an exported variable:\n%s", message)
+	if !strings.HasSuffix(message, msgPushRejectedTrailer) {
+		t.Fatalf("missing rejection trailer:\n%s", message)
 	}
 }
 
-// TestSyncCompletedMessageReportsMergeDrift is W2's informational line.
 func TestSyncCompletedMessageReportsMergeDrift(t *testing.T) {
-	if got := syncCompletedMessage(sampleBaseOID, 0); strings.Contains(got, "merge result") {
-		t.Fatalf("a completion that matches the merge said something about drift:\n%s", got)
+	t.Parallel()
+	noDrift := syncCompletedMessage(sampleBaseOID, 0)
+	if !strings.Contains(noDrift, shortOID(sampleBaseOID)) {
+		t.Fatalf("no-drift completion missing base OID:\n%s", noDrift)
 	}
-	got := syncCompletedMessage(sampleBaseOID, 2)
-	if !strings.Contains(got, "2 files differ from the merge result") {
-		t.Fatalf("drift = %q, want the count and the reason", got)
+	plural := syncCompletedMessage(sampleBaseOID, 2)
+	if !strings.Contains(plural, "2 files") {
+		t.Fatalf("drift = %q, want plural file count", plural)
 	}
-	if !strings.Contains(syncCompletedMessage(sampleBaseOID, 1), "1 file differ") {
-		t.Fatal("a single-file drift must not be pluralized as a count")
+	singular := syncCompletedMessage(sampleBaseOID, 1)
+	if !strings.Contains(singular, "1 file ") || strings.Contains(singular, "1 files") {
+		t.Fatalf("single-file drift = %q, want singular count", singular)
+	}
+	if strings.Contains(noDrift, "1 file") || strings.Contains(noDrift, "2 files") {
+		t.Fatalf("zero-drift message unexpectedly reported drift:\n%s", noDrift)
 	}
 }

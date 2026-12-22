@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 )
 
 func TestWriteFileAtomic_ContentAndPermissions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "example.json")
 	data := []byte(`{"hello":"world"}`)
@@ -45,6 +47,7 @@ func TestWriteFileAtomic_ContentAndPermissions(t *testing.T) {
 }
 
 func TestWriteFileAtomic_OverwriteReplacesContentAndPermissions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "example.json")
 
@@ -81,6 +84,7 @@ func TestWriteFileAtomic_OverwriteReplacesContentAndPermissions(t *testing.T) {
 // up. Using a directory as the obstruction (rather than a permission
 // trick) keeps the test deterministic even when run as root.
 func TestWriteFileAtomic_NoPartialTargetOnRenameFailure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "blocked")
 	if err := os.Mkdir(target, 0755); err != nil {
@@ -109,6 +113,7 @@ func TestWriteFileAtomic_NoPartialTargetOnRenameFailure(t *testing.T) {
 // the final content must always equal exactly one writer's full
 // payload — never a truncated or interleaved mix.
 func TestWriteFileAtomic_ConcurrentWritersNeverCorrupt(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "shared.json")
 
@@ -154,116 +159,124 @@ func TestWriteFileAtomic_ConcurrentWritersNeverCorrupt(t *testing.T) {
 	assertNoLeftoverTemp(t, dir)
 }
 
-// TestWithFlock_MutualExclusion runs two independent WithFlock calls
-// (each opens its own file descriptor on lockPath, as real callers
-// would) concurrently and records wall-clock intervals for their
-// critical sections. Since flock is scoped per open-file-description,
-// same-process contention between two separately opened fds is a real
-// test of the exclusion, not a no-op.
+// TestWithFlock_MutualExclusion holds the lock in one goroutine via a
+// channel barrier, proves a contending caller times out under
+// LockOptions, and then proves a queued waiter acquires the lock only
+// after the first holder releases it — with no fixed sleeps or
+// wall-clock elapsed assertions.
 func TestWithFlock_MutualExclusion(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "state.lock")
 
-	type interval struct{ start, end time.Time }
-	var mu sync.Mutex
-	var intervals []interval
+	var active atomic.Int32
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	firstDone := make(chan error, 1)
 
-	var wg sync.WaitGroup
-	errCh := make(chan error, 2)
-	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			err := fsx.WithFlock(context.Background(), lockPath, func() error {
-				start := time.Now()
-				time.Sleep(75 * time.Millisecond)
-				end := time.Now()
-				mu.Lock()
-				intervals = append(intervals, interval{start, end})
-				mu.Unlock()
-				return nil
-			})
-			if err != nil {
-				errCh <- err
+	go func() {
+		firstDone <- fsx.WithFlockOptions(context.Background(), lockPath, fsx.LockOptions{
+			Timeout:      time.Second,
+			PollInterval: 5 * time.Millisecond,
+		}, func() error {
+			if n := active.Add(1); n != 1 {
+				return fmt.Errorf("expected 1 active lock holder, got %d", n)
 			}
-		}()
-	}
-	wg.Wait()
-	close(errCh)
-	for err := range errCh {
-		t.Fatalf("WithFlock() error = %v", err)
+			close(firstEntered)
+			<-releaseFirst
+			active.Add(-1)
+			return nil
+		})
+	}()
+
+	<-firstEntered
+
+	// While the first holder is parked at the barrier, a short-timeout
+	// contender must fail with ErrLockTimeout instead of entering.
+	contendErr := fsx.WithFlockOptions(context.Background(), lockPath, fsx.LockOptions{
+		Timeout:      30 * time.Millisecond,
+		PollInterval: 5 * time.Millisecond,
+	}, func() error {
+		t.Error("contending caller entered critical section while lock was held")
+		return nil
+	})
+	if !errors.Is(contendErr, fsx.ErrLockTimeout) {
+		t.Fatalf("contending WithFlockOptions() error = %v, want ErrLockTimeout", contendErr)
 	}
 
-	if len(intervals) != 2 {
-		t.Fatalf("got %d critical-section runs, want 2", len(intervals))
+	// Start a waiter that will succeed once releaseFirst closes.
+	waiterDone := make(chan error, 1)
+	go func() {
+		waiterDone <- fsx.WithFlockOptions(context.Background(), lockPath, fsx.LockOptions{
+			Timeout:      2 * time.Second,
+			PollInterval: 5 * time.Millisecond,
+		}, func() error {
+			if n := active.Add(1); n != 1 {
+				return fmt.Errorf("expected 1 active lock holder in waiter, got %d", n)
+			}
+			active.Add(-1)
+			return nil
+		})
+	}()
+
+	close(releaseFirst)
+
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first WithFlockOptions() error = %v", err)
 	}
-	a, b := intervals[0], intervals[1]
-	if a.start.Before(b.end) && b.start.Before(a.end) {
-		t.Fatalf("critical sections overlapped (%v..%v and %v..%v) — flock did not serialize", a.start, a.end, b.start, b.end)
+	if err := <-waiterDone; err != nil {
+		t.Fatalf("waiter WithFlockOptions() error = %v", err)
 	}
 }
 
 // TestWithFlock_ErrLockTimeoutOnHeldLock holds the lock from outside
-// WithFlock (a separate fd, as another process would) and checks that a
-// contending WithFlock call gives up with ErrLockTimeout, naming the
-// lock path, well before the 5s DefaultLockTimeout — bounded here by a
-// short ctx deadline.
+// WithFlockOptions (a separate fd, as another process would) and checks
+// that a contending call gives up with ErrLockTimeout naming the lock
+// path using millisecond LockOptions.
 func TestWithFlock_ErrLockTimeoutOnHeldLock(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "state.lock")
 	holdExternalLock(t, lockPath)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
-	defer cancel()
-
-	start := time.Now()
-	err := fsx.WithFlock(ctx, lockPath, func() error {
+	err := fsx.WithFlockOptions(context.Background(), lockPath, fsx.LockOptions{
+		Timeout:      40 * time.Millisecond,
+		PollInterval: 5 * time.Millisecond,
+	}, func() error {
 		t.Fatal("fn must not run while the lock is held elsewhere")
 		return nil
 	})
-	elapsed := time.Since(start)
 
 	if !errors.Is(err, fsx.ErrLockTimeout) {
-		t.Fatalf("WithFlock() error = %v, want ErrLockTimeout", err)
+		t.Fatalf("WithFlockOptions() error = %v, want ErrLockTimeout", err)
 	}
 	if !strings.Contains(err.Error(), lockPath) {
 		t.Fatalf("error %q does not name the lock path %q", err.Error(), lockPath)
 	}
-	if elapsed >= fsx.DefaultLockTimeout {
-		t.Fatalf("WithFlock() took %v, want well under DefaultLockTimeout (%v)", elapsed, fsx.DefaultLockTimeout)
-	}
 }
 
 // TestWithFlock_CtxCancel holds the lock externally (so acquisition
-// must wait) and cancels the caller's context shortly after starting;
-// WithFlock must return promptly rather than waiting out
-// DefaultLockTimeout.
+// must wait) with a cancelled context and verifies WithFlockOptions
+// fails immediately with ErrLockTimeout without sleeping.
 func TestWithFlock_CtxCancel(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "state.lock")
 	holdExternalLock(t, lockPath)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		cancel()
-	}()
+	cancel()
 
-	start := time.Now()
-	err := fsx.WithFlock(ctx, lockPath, func() error {
+	err := fsx.WithFlockOptions(ctx, lockPath, fsx.LockOptions{
+		Timeout:      time.Hour,
+		PollInterval: 500 * time.Millisecond,
+	}, func() error {
 		t.Fatal("fn must not run: lock is held and ctx was cancelled")
 		return nil
 	})
-	elapsed := time.Since(start)
 
-	if err == nil {
-		t.Fatal("WithFlock() error = nil, want an error after ctx cancellation")
-	}
 	if !errors.Is(err, fsx.ErrLockTimeout) {
-		t.Fatalf("WithFlock() error = %v, want ErrLockTimeout", err)
-	}
-	if elapsed >= fsx.DefaultLockTimeout {
-		t.Fatalf("WithFlock() took %v, want to return promptly on ctx cancellation (well under DefaultLockTimeout %v)", elapsed, fsx.DefaultLockTimeout)
+		t.Fatalf("WithFlockOptions() error = %v, want ErrLockTimeout", err)
 	}
 }
 
@@ -272,6 +285,7 @@ func TestWithFlock_CtxCancel(t *testing.T) {
 // unwrapped, and the lock is still released afterward so a later,
 // independent caller can acquire it.
 func TestWithFlock_ReturnsFnErrorVerbatimAndAlwaysReleases(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "state.lock")
 
@@ -298,6 +312,7 @@ func TestWithFlock_ReturnsFnErrorVerbatimAndAlwaysReleases(t *testing.T) {
 }
 
 func TestWithFlock_CreatesLockFileWithPrivatePermissions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	lockPath := filepath.Join(dir, "state.lock")
 

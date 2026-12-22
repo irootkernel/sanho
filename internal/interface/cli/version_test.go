@@ -6,6 +6,7 @@ import (
 )
 
 func TestVersionTextIsCompact(t *testing.T) {
+	t.Parallel()
 	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"}, nil)
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -21,6 +22,7 @@ func TestVersionTextIsCompact(t *testing.T) {
 }
 
 func TestVersionJSONIsCompact(t *testing.T) {
+	t.Parallel()
 	cmd := newVersionCmd(BuildInfo{Version: "v0.2.6"}, nil)
 	var stdout bytes.Buffer
 	cmd.SetOut(&stdout)
@@ -37,6 +39,7 @@ func TestVersionJSONIsCompact(t *testing.T) {
 }
 
 func TestVersionVerboseJSONIncludesGitSHA(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := Run(
 		BuildInfo{Version: "v0.2.8-dev.0123456789ab", GitSHA: "0123456789abcdef0123456789abcdef01234567"},
@@ -55,6 +58,7 @@ func TestVersionVerboseJSONIncludesGitSHA(t *testing.T) {
 }
 
 func TestVersionVerboseJSONUsesNullForUnknownGitSHA(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := Run(BuildInfo{Version: "v0.2.8"}, []string{"version", "--verbose", "--json"}, &stdout, &stderr)
 
@@ -68,6 +72,7 @@ func TestVersionVerboseJSONUsesNullForUnknownGitSHA(t *testing.T) {
 }
 
 func TestVersionVerboseTextNamesUnknownGitSHA(t *testing.T) {
+	t.Parallel()
 	var stdout, stderr bytes.Buffer
 	code := Run(BuildInfo{Version: "v0.2.8"}, []string{"version", "--verbose"}, &stdout, &stderr)
 
@@ -81,6 +86,7 @@ func TestVersionVerboseTextNamesUnknownGitSHA(t *testing.T) {
 }
 
 func TestVersionVerboseAliasesThroughRun(t *testing.T) {
+	t.Parallel()
 	const (
 		version     = "v0.2.8-dev.0123456789ab"
 		gitSHA      = "0123456789abcdef0123456789abcdef01234567"

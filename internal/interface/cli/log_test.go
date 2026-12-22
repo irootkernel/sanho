@@ -11,6 +11,7 @@ import (
 )
 
 func TestLogOptionsRejectUnusableArguments(t *testing.T) {
+	t.Parallel()
 	tests := map[string]logOptions{
 		"zero count":       {maxCount: 0},
 		"negative count":   {maxCount: -1},
@@ -36,6 +37,7 @@ func TestLogOptionsRejectUnusableArguments(t *testing.T) {
 }
 
 func TestLogOptionsNormalizeAcceptedPaths(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		in   string
 		want string
@@ -63,6 +65,7 @@ func TestLogOptionsNormalizeAcceptedPaths(t *testing.T) {
 // has: the literals git narrows on, and the fields the decode confirms
 // against. They must describe the same request.
 func TestLogOptionsBuildTheMessageQuery(t *testing.T) {
+	t.Parallel()
 	query, filter, err := logOptions{
 		maxCount:   5,
 		repository: "app",
@@ -102,6 +105,7 @@ func TestLogOptionsBuildTheMessageQuery(t *testing.T) {
 // fields, and an external commit — which has no source at all — never
 // belongs to a source filter.
 func TestBuildLogJSONConfirmsWhatGitNarrowed(t *testing.T) {
+	t.Parallel()
 	committedAt := time.Date(2026, 8, 14, 9, 14, 3, 0, time.UTC)
 	publication := func(commit, repo, workspace string) canonical.LogEntry {
 		return canonical.LogEntry{
@@ -153,6 +157,7 @@ func TestBuildLogJSONConfirmsWhatGitNarrowed(t *testing.T) {
 }
 
 func TestLogNarrowingNamesTheActiveFilters(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		opts logOptions
 		want string
@@ -180,6 +185,7 @@ func TestLogNarrowingNamesTheActiveFilters(t *testing.T) {
 // directly in the docs repository, and reporting a source for one would
 // assert provenance nothing recorded.
 func TestBuildLogJSONSeparatesPublicationsFromForeignCommits(t *testing.T) {
+	t.Parallel()
 	committedAt := time.Date(2026, 8, 14, 9, 14, 3, 0, time.UTC)
 	entries := []canonical.LogEntry{
 		{

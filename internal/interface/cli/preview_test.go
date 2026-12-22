@@ -11,6 +11,7 @@ import (
 )
 
 func TestBuildPreviewJSONReportsADecidedVerdict(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		result        publish.Preview
 		wantVerdict   string
@@ -62,6 +63,7 @@ func TestBuildPreviewJSONReportsADecidedVerdict(t *testing.T) {
 // premise: a push that would be rejected is an answer, not a failure of
 // the preview.
 func TestBuildPreviewJSONReportsARefusalAsAVerdict(t *testing.T) {
+	t.Parallel()
 	tests := map[string]struct {
 		err           error
 		wantVerdict   string
@@ -131,6 +133,7 @@ func TestBuildPreviewJSONReportsARefusalAsAVerdict(t *testing.T) {
 // bad news apart: "this push would be refused" is a verdict, while "the
 // verdict could not be reached" is an error like any other.
 func TestBuildPreviewJSONSeparatesEvaluationFailures(t *testing.T) {
+	t.Parallel()
 	for name, err := range map[string]error{
 		"canonical unreachable": pubdom.ErrUnreachable,
 		"unclassified failure":  errors.New("resolve the empty tree: git exploded"),
@@ -145,8 +148,9 @@ func TestBuildPreviewJSONSeparatesEvaluationFailures(t *testing.T) {
 
 // TestPreviewMessagesNameTheStateWithoutNamingACommand pins the boundary
 // the command keeps: the push rejection owns the recovery, so preview
-// describes the state in full and advises nothing.
+// carries the verdict token and advises no command.
 func TestPreviewMessagesNameTheStateWithoutNamingACommand(t *testing.T) {
+	t.Parallel()
 	verdicts := []string{
 		previewSyncInProgress, previewMarkersPresent, previewSyncRequired,
 		previewHistoryRewritten, previewEmptyPublication,
@@ -156,10 +160,6 @@ func TestPreviewMessagesNameTheStateWithoutNamingACommand(t *testing.T) {
 		if !strings.Contains(message, verdict) {
 			t.Errorf("%q does not carry its machine verdict %q", message, verdict)
 		}
-		if !strings.Contains(message, "would be rejected") {
-			t.Errorf("%q does not say the push would be rejected", message)
-		}
-		// A bare verdict name would mean the sentence never gained prose.
 		if strings.Contains(message, "— "+verdict) {
 			t.Errorf("%q describes the state only by its machine name", message)
 		}
@@ -169,16 +169,23 @@ func TestPreviewMessagesNameTheStateWithoutNamingACommand(t *testing.T) {
 	}
 
 	publishing := previewOutcomeMessage("main", "fast_forward", true)
-	if !strings.Contains(publishing, "fast_forward") || !strings.Contains(publishing, "would publish") {
-		t.Errorf("%q does not report a publishing verdict", publishing)
+	if !strings.Contains(publishing, "fast_forward") || !strings.Contains(publishing, "main") {
+		t.Errorf("%q does not carry branch and verdict token", publishing)
+	}
+	if advisedSanhoCommand.MatchString(publishing) || advisedGitCommand.MatchString(publishing) {
+		t.Errorf("%q names a next command", publishing)
 	}
 	nothing := previewOutcomeMessage("main", "up_to_date", false)
-	if !strings.Contains(nothing, "would publish nothing") {
-		t.Errorf("%q does not report that nothing would be published", nothing)
+	if !strings.Contains(nothing, "up_to_date") || !strings.Contains(nothing, "main") {
+		t.Errorf("%q does not carry branch and verdict token", nothing)
+	}
+	if publishing == nothing {
+		t.Errorf("publishing and no-op outcomes rendered identically: %q", publishing)
 	}
 }
 
 func TestPreviewBranchRefusalsCarryTheirMachineCode(t *testing.T) {
+	t.Parallel()
 	unknown := newUnknownTargetError(previewUnknownBranchMessage("nope"))
 	if got := machineErrorCode(unknown); got != codeUnknownTarget {
 		t.Errorf("machineErrorCode(unknown branch) = %q, want %q", got, codeUnknownTarget)

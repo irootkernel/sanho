@@ -62,6 +62,7 @@ func (f *fakeTB) runCleanups() {
 }
 
 func TestStdlibOnlyImports(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read package dir: %v", err)
@@ -96,6 +97,7 @@ func TestStdlibOnlyImports(t *testing.T) {
 }
 
 func TestRedact(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		in        string
@@ -375,6 +377,7 @@ func TestPreserveFailureArtifactsWritesRedactedBundle(t *testing.T) {
 }
 
 func TestHermeticGitEnv(t *testing.T) {
+	t.Parallel()
 	base := []string{
 		"PATH=/usr/bin:/bin",
 		"GIT_DIR=/tmp/repo/.git",
@@ -443,6 +446,7 @@ func TestHermeticGitEnv(t *testing.T) {
 }
 
 func TestGoldenTemplateCopyToAndCleanup(t *testing.T) {
+	t.Parallel()
 	var builds atomic.Int32
 	tpl := NewGoldenTemplate(func(dir string) error {
 		builds.Add(1)
@@ -523,6 +527,7 @@ func TestGoldenTemplateCopyToAndCleanup(t *testing.T) {
 }
 
 func TestGoldenTemplateBuildFailureAndGoexit(t *testing.T) {
+	t.Parallel()
 	t.Run("build error reported and root cleaned up", func(t *testing.T) {
 		var createdRoot string
 		tpl := NewGoldenTemplate(func(dir string) error {

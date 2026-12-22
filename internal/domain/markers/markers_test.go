@@ -10,6 +10,7 @@ import (
 )
 
 func TestScan(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		content []byte
@@ -137,6 +138,7 @@ func TestScan(t *testing.T) {
 }
 
 func TestScan_BinarySniffBoundary(t *testing.T) {
+	t.Parallel()
 	const sniffSize = 8 << 10 // docs/architecture.md fixes the sniff window at 8 KiB.
 
 	withNULAt := func(totalLen, nulIndex int) []byte {
@@ -192,6 +194,7 @@ func TestScan_BinarySniffBoundary(t *testing.T) {
 // reads against MaxScanSize and classify oversized files by comparing
 // the read error against ErrTooLarge.
 func TestMaxScanSizeAndErrTooLarge(t *testing.T) {
+	t.Parallel()
 	const wantMaxScanSize = 10 << 20 // 10 MiB, per the doc comment
 	if markers.MaxScanSize != wantMaxScanSize {
 		t.Errorf("MaxScanSize = %d, want %d", markers.MaxScanSize, wantMaxScanSize)
@@ -212,6 +215,7 @@ func TestMaxScanSizeAndErrTooLarge(t *testing.T) {
 // documented values, since the marker detector's correctness (and every
 // documented marker example depends on their exact spelling.
 func TestMarkerConstants(t *testing.T) {
+	t.Parallel()
 	if markers.Start != "<<<<<<< " {
 		t.Errorf("Start = %q, want %q", markers.Start, "<<<<<<< ")
 	}

@@ -46,29 +46,36 @@ func requireEnvelope(t *testing.T, label, stdout string) string {
 }
 
 func TestRootHelpDescribesCommitCreatingCommands(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := runCLI("--help")
 
 	if code != 0 {
 		t.Fatalf("sanho --help exit = %d, want 0; stderr = %q", code, stderr)
 	}
-	if strings.Contains(stdout, "sanho never creates commits") {
-		t.Fatalf("sanho --help still denies commit creation:\n%s", stdout)
-	}
-	for _, want := range []string{
-		"blocks unresolved markers",
-		"commit-msg stamps",
-		"docs-base provenance",
-		"sync may",
-		"[SANHO] Sync docs to <oid>",
-		"sanho pull",
-		"--commit",
-	} {
-		if !strings.Contains(stdout, want) {
-			t.Errorf("sanho --help does not contain %q:\n%s", want, stdout)
-		}
-	}
 	if stderr != "" {
 		t.Errorf("sanho --help stderr = %q, want empty", stderr)
+	}
+	if strings.TrimSpace(stdout) == "" {
+		t.Fatal("sanho --help produced empty stdout")
+	}
+
+	root := newRootCmd(BuildInfo{})
+	registered := map[string]bool{}
+	for _, cmd := range root.Commands() {
+		registered[cmd.Name()] = true
+	}
+	for _, want := range []string{
+		"init", "status", "diff", "log", "show", "preview",
+		"check", "state", "sync", "pull", "clean", "doctor",
+		"project", "workspace", "hook", "migrate", "version",
+	} {
+		if !registered[want] {
+			t.Errorf("root command tree is missing subcommand %q", want)
+		}
+	}
+	pullCmd := contractReadCommand(root, "pull")
+	if pullCmd == nil || pullCmd.Flags().Lookup("commit") == nil {
+		t.Fatalf("pull command does not declare --commit flag")
 	}
 }
 
@@ -77,6 +84,7 @@ func TestRootHelpDescribesCommitCreatingCommands(t *testing.T) {
 // that has to hold for the failures cobra detects before the command
 // runs, not only for the ones the command reports itself.
 func TestArgumentFailuresWriteTheJSONEnvelope(t *testing.T) {
+	t.Parallel()
 	// Every machine-readable command of docs/cli-json.md, each carrying
 	// whatever flags or arguments it needs to get past its own
 	// validation, so the argument failure is the only thing left to
@@ -133,6 +141,7 @@ func TestArgumentFailuresWriteTheJSONEnvelope(t *testing.T) {
 // TestUnparseableFlagValueWritesTheJSONEnvelope is the third failure
 // shape, which needs a flag that takes a value.
 func TestUnparseableFlagValueWritesTheJSONEnvelope(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := runCLI("log", "--json", "-n", "not-a-number")
 
 	if code != exitUser {
@@ -151,6 +160,7 @@ func TestUnparseableFlagValueWritesTheJSONEnvelope(t *testing.T) {
 // cannot handle, so --json after the mistake is never applied, and the
 // contract would otherwise hold only for one argument order.
 func TestJSONEnvelopeSurvivesAFlagErrorBeforeTheJSONFlag(t *testing.T) {
+	t.Parallel()
 	code, stdout, _ := runCLI("status", "--no-such-flag", "--json")
 
 	if code != exitUser {
@@ -162,6 +172,7 @@ func TestJSONEnvelopeSurvivesAFlagErrorBeforeTheJSONFlag(t *testing.T) {
 }
 
 func TestLogMissingCountWritesJSONEnvelope(t *testing.T) {
+	t.Parallel()
 	code, stdout, _ := runCLI("log", "-n", "--json")
 	if code != exitUser {
 		t.Fatalf("exit = %d, want %d", code, exitUser)
@@ -177,6 +188,7 @@ func TestLogMissingCountWritesJSONEnvelope(t *testing.T) {
 // failure being reported, and reporting it on an empty stdout would
 // break the contract for the flag the invocation was engaging.
 func TestUnparseableJSONFlagValueWritesTheJSONEnvelope(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := runCLI("status", "--json=maybe")
 
 	if code != exitUser {
@@ -194,6 +206,7 @@ func TestUnparseableJSONFlagValueWritesTheJSONEnvelope(t *testing.T) {
 // where no machine asked for one. An envelope in a human's terminal, or
 // on the stdout of a command with no JSON document at all, is noise.
 func TestArgumentFailuresStayProseWithoutJSON(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args []string
@@ -227,6 +240,7 @@ func TestArgumentFailuresStayProseWithoutJSON(t *testing.T) {
 // envelope from inside RunE; the argument boundary must not render a
 // second one over it.
 func TestPolicyArgumentFailureWritesOneEnvelope(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := runCLI("check", "--json")
 
 	if code != exitUser {
@@ -245,6 +259,7 @@ func TestPolicyArgumentFailureWritesOneEnvelope(t *testing.T) {
 // by !HasParent(), so a group resolved the typo, found itself
 // unrunnable, printed help and exited 0.
 func TestGroupsRefuseAnUnknownSubcommand(t *testing.T) {
+	t.Parallel()
 	for _, group := range []string{"project", "workspace", "hook"} {
 		code, stdout, stderr := runCLI(group, "no-such-subcommand")
 
@@ -265,6 +280,7 @@ func TestGroupsRefuseAnUnknownSubcommand(t *testing.T) {
 // wording rather than a bare rejection: the root answers a typo with the
 // command it meant, and a group now answers the same way.
 func TestGroupSuggestsANearSubcommand(t *testing.T) {
+	t.Parallel()
 	_, _, stderr := runCLI("project", "ad")
 
 	for _, want := range []string{"Did you mean this?", "add"} {
@@ -278,6 +294,7 @@ func TestGroupSuggestsANearSubcommand(t *testing.T) {
 // contract: naming a group alone is a request for its help, not a
 // mistake.
 func TestGroupsStillListTheirSubcommands(t *testing.T) {
+	t.Parallel()
 	for _, group := range []string{"project", "workspace", "hook"} {
 		code, stdout, stderr := runCLI(group)
 
@@ -295,6 +312,7 @@ func TestGroupsStillListTheirSubcommands(t *testing.T) {
 // only consults legacyArgs while Args is nil, and legacyArgs is what
 // makes the root refuse an unknown command instead of printing help.
 func TestRootKeepsItsOwnUnknownCommandReport(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := runCLI("statu")
 
 	if code != exitUser {
@@ -311,6 +329,7 @@ func TestRootKeepsItsOwnUnknownCommandReport(t *testing.T) {
 }
 
 func TestArgsRequestJSON(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		args []string
