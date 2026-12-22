@@ -235,7 +235,7 @@ this closeout.
 
 | Task | Title | Status | Dependencies |
 |---|---|---|---|
-| TASK-017 | Toolchain, static checks, and stdlib-only failure-forensics harness foundation | Planned | None |
+| TASK-017 | Toolchain, static checks, and stdlib-only failure-forensics harness foundation | Completed | None |
 | TASK-018 | Open narrow internal testability seams across CLI and infrastructure adapters | Planned | TASK-017 |
 | TASK-019 | Eliminate prose/help/source string-matching tests and partition `test-unit` vs. `test-deploy-unit` | Planned | TASK-018 |
 | TASK-020 | Realign integration tier (`test-int` vs. `test-deploy-int`) with in-process CLI composition and network-free golden Git fixtures | Planned | TASK-019 |

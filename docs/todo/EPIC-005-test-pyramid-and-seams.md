@@ -436,24 +436,24 @@ and `TASK-022` (which updates `AGENTS.md`'s release gate).
 **Goal:** Eliminate `test-prepare` fragility and build the stdlib-only
 failure-forensics and golden-template package.
 
-- [ ] Wrap the inline bootstrap checkout script in
+- [x] Wrap the inline bootstrap checkout script in
   `.github/workflows/test.yml` with `# ci-checkout:begin` and
   `# ci-checkout:end` comments, and update `scripts/toolchain_test.py` to
   extract that block via `textwrap.dedent` and execute it directly with
   `bash -c` (removing fixed-column `line[10:]` and step-order slicing), drop
   `dir="/tmp"`, and isolate `data` in the install idempotency test (TSO-05,
   TSO-13).
-- [ ] Add `scripts/docs-check.py` (invoked by `docs-check`) validating canonical
+- [x] Add `scripts/docs-check.py` (invoked by `docs-check`) validating canonical
   file presence, relative Markdown links and `#heading-anchor` targets across
   `README.md`, `docs/`, and `skills/`, UTF-8 codepoint Hangul rejection (fixing
   `LC_ALL=C` BSD `grep` false positives), retired-reference hygiene, and
   `git diff --check` (TSO-05).
-- [ ] Upgrade `internal/architecture/architecture_test.go` from raw
+- [x] Upgrade `internal/architecture/architecture_test.go` from raw
   `strings.Contains` to `go/ast` (`TestBaseWritesGoThroughTheGuard`,
   `TestStateMachinesLiveOutsideInterface`), and unify `./internal/architecture`
   plus `./test/scale` into `CHECK_PACKAGES` for single-pass `go vet` and
   `golangci-lint` (TSO-02, TSO-05, TSO-10).
-- [ ] Create stdlib-only `internal/infra/testsupport` (zero `os/exec`, zero
+- [x] Create stdlib-only `internal/infra/testsupport` (zero `os/exec`, zero
   `internal/infra/*` imports) providing `PreserveOnFailure`
   (`tmp/test-failures/<pkg>/<test>/` with credential redaction and direct file
   reads), `HermeticGitEnv` (`gc.auto=0`, `gc.autoDetach=false`,

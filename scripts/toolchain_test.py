@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -12,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 class ToolchainTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="sanho-toolchain-test-", dir="/tmp")
+        self.temp = tempfile.TemporaryDirectory(prefix="sanho-toolchain-test-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         shutil.copytree(ROOT / "scripts", self.root / "scripts")
@@ -79,6 +80,32 @@ class ToolchainTests(unittest.TestCase):
         self.assertEqual((self.root / "mise.toml").read_bytes(), before)
 
     def test_install_is_idempotent_and_preserves_lock(self):
+        # Replace the shared data symlink with a local directory so running
+        # `install` cannot rewrite shims or metadata under the real checkout.
+        data = self.root / "bin/.toolchains/data"
+        real_data = ROOT / "bin/.toolchains/data"
+        data.unlink()
+        (data / "downloads").mkdir(parents=True)
+        (data / "shims").mkdir(parents=True)
+        real_installs = real_data / "installs"
+        local_installs = data / "installs"
+        local_installs.mkdir(parents=True)
+        installs_toml = real_installs / ".mise-installs.toml"
+        if installs_toml.is_file():
+            shutil.copy2(installs_toml, local_installs / ".mise-installs.toml")
+        for tool_dir in real_installs.iterdir():
+            if not tool_dir.is_dir():
+                continue
+            dst_tool = local_installs / tool_dir.name
+            dst_tool.mkdir()
+            for entry in tool_dir.iterdir():
+                dst_entry = dst_tool / entry.name
+                if entry.is_symlink():
+                    dst_entry.symlink_to(os.readlink(entry))
+                elif entry.is_dir():
+                    dst_entry.symlink_to(entry.resolve())
+                else:
+                    shutil.copy2(entry, dst_entry)
         before = (self.root / "mise.lock").read_bytes()
         result = self.run_tool("install")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -109,8 +136,13 @@ class ToolchainTests(unittest.TestCase):
         checkout = self.root / "checkout"
         checkout.mkdir()
         workflow = (ROOT / ".github/workflows/test.yml").read_text()
-        block = workflow.split("        run: |\n", 1)[1].split("\n      - name:", 1)[0]
-        script = "\n".join(line[10:] for line in block.splitlines() if line)
+        begin_marker = "# ci-checkout:begin"
+        end_marker = "# ci-checkout:end"
+        start = workflow.index(begin_marker)
+        line_start = workflow.rfind("\n", 0, start) + 1
+        end = workflow.index(end_marker, start)
+        block = workflow[line_start:end + len(end_marker)]
+        script = textwrap.dedent(block)
         env = dict(os.environ, GITHUB_SERVER_URL=str(self.root), GITHUB_REPOSITORY="source",
                    GITHUB_SHA=first, CHECKOUT_TOKEN="fixture-secret")
         subprocess.run(["bash", "-c", script], cwd=checkout, env=env, check=True,

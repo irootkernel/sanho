@@ -25,6 +25,7 @@ jobs:
         env:
           CHECKOUT_TOKEN: ${{ github.token }}
         run: |
+          # ci-checkout:begin
           set -euo pipefail
           export GIT_TERMINAL_PROMPT=0
           git init .
@@ -36,6 +37,7 @@ jobs:
           git fetch --no-recurse-submodules origin 'refs/heads/*:refs/remotes/origin/*' 'refs/tags/*:refs/tags/*' "$GITHUB_SHA"
           git checkout --detach "$GITHUB_SHA"
           unset CHECKOUT_TOKEN auth GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+          # ci-checkout:end
 
       - name: Install and inspect pinned toolchains
         run: |
