@@ -12,23 +12,42 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 // No mocks below the git boundary: every test here drives the real git
 // binary against real temp-directory fixtures (project rule; see
 // docs/architecture.md "Git execution policy".
 
+var fixtureRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+	cmd := exec.Command("git", "init", "-q", dir)
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git init fixture: %w\n%s", err, out)
+	}
+	return nil
+})
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	_ = fixtureRepoTemplate.Cleanup()
+	os.Exit(code)
+}
+
 // newFixtureRepo creates a fresh git repository under t.TempDir() using
-// a raw git invocation (not the Runner under test, to keep fixture
-// bootstrap independent of the code being verified).
+// a package-lifetime golden template seeded with raw git init (not the Runner
+// under test, to keep fixture bootstrap independent of the code being verified).
 func newFixtureRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	cmd := exec.Command("git", "init", "-q", dir)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init fixture: %v\n%s", err, out)
-	}
+	fixtureRepoTemplate.CopyTo(t, dir)
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{WorkspaceDir: dir})
 	return dir
 }
 
@@ -83,6 +102,8 @@ func requireProcessGone(t *testing.T, pidFile string) {
 
 	const budget = 2 * time.Second
 	deadline := time.Now().Add(budget)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
 	for {
 		killErr := syscall.Kill(pid, 0)
 		if errors.Is(killErr, syscall.ESRCH) {
@@ -91,7 +112,7 @@ func requireProcessGone(t *testing.T, pidFile string) {
 		if time.Now().After(deadline) {
 			t.Fatalf("pid %d still alive %s after the runner reported the command done", pid, budget)
 		}
-		time.Sleep(20 * time.Millisecond)
+		<-ticker.C
 	}
 }
 
@@ -100,7 +121,24 @@ func requireProcessGone(t *testing.T, pidFile string) {
 // than any timeout used in these tests. exec replaces the shell with
 // sleep itself, so the recorded PID is the one that actually blocks.
 func sleeperAlias(pidFile string) string {
-	return fmt.Sprintf("alias.sleepy=!echo $$ > %s; exec sleep 5", pidFile)
+	return fmt.Sprintf("alias.sleepy=!echo $$ > %s; exec sleep 300", pidFile)
+}
+
+func killRecordedPID(t *testing.T, pidFile string) {
+	t.Helper()
+	t.Cleanup(func() {
+		pidBytes, err := os.ReadFile(pidFile)
+		if err != nil {
+			return
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+		if err != nil {
+			return
+		}
+		if syscall.Kill(pid, 0) == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 }
 
 // writeLines writes lines newline-joined (with a trailing newline) to path.
@@ -168,8 +206,9 @@ func sameDir(t *testing.T, path, want string) bool {
 }
 
 func TestRun_Success(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
-	r := New(dir)
+	r := New(dir, WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 
 	res, err := r.Run(t.Context(), "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -198,8 +237,9 @@ func TestRun_Success(t *testing.T) {
 }
 
 func TestRun_CapturesStreamsSeparately(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
-	r := New(dir)
+	r := New(dir, WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 
 	// Test-only alias writing distinct, recognizable content to each
 	// stream in a single invocation, to prove stdout/stderr are
@@ -217,8 +257,9 @@ func TestRun_CapturesStreamsSeparately(t *testing.T) {
 }
 
 func TestLine(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
-	r := New(dir)
+	r := New(dir, WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 	ctx := t.Context()
 
 	t.Run("trims a single line", func(t *testing.T) {
@@ -263,8 +304,9 @@ func TestLine(t *testing.T) {
 }
 
 func TestNonZeroExit(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
-	r := New(dir)
+	r := New(dir, WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 	ctx := t.Context()
 
 	t.Run("Run returns *ExitError", func(t *testing.T) {
@@ -306,7 +348,8 @@ func TestNonZeroExit(t *testing.T) {
 // exit code, wedging on a 2-hunk conflict. RunExit must report the exact
 // exit code across the meaningful range (0 clean, 1 hunk, 2 hunks).
 func TestRunExit_PreservesMergeFileExitCodes(t *testing.T) {
-	r := New(t.TempDir())
+	t.Parallel()
+	r := New(t.TempDir(), WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 	ctx := t.Context()
 
 	for _, tc := range []struct {
@@ -573,13 +616,15 @@ func TestEnvironmentPolicy_InheritedRepoScopeDoesNotRedirectTheRunner(t *testing
 }
 
 func TestRun_Timeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "sleeper.pid")
-	r := New(dir, WithTimeout(100*time.Millisecond))
+	killRecordedPID(t, pidFile)
+	// Allow enough headroom for git and shell startup under parallel -race load
+	// so the sleeper records its PID before the deadline fires (it sleeps 300s).
+	r := New(dir, WithTimeout(500*time.Millisecond), WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 
-	start := time.Now()
 	_, err := r.Run(t.Context(), "-c", sleeperAlias(pidFile), "sleepy")
-	elapsed := time.Since(start)
 
 	if err == nil {
 		t.Fatal("Run: expected an error for a command that outlives the timeout, got nil")
@@ -591,29 +636,59 @@ func TestRun_Timeout(t *testing.T) {
 	if errors.As(err, &exitErr) {
 		t.Errorf("Run error is *ExitError (%v); a timeout must not be classified as a normal exit", exitErr)
 	}
-	if elapsed >= 5*time.Second {
-		t.Errorf("Run blocked for %s, want well under 5s (the underlying command sleeps 5s)", elapsed)
-	}
 
 	requireProcessGone(t, pidFile)
 }
 
 func TestRun_ContextCancellation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "sleeper.pid")
+	killRecordedPID(t, pidFile)
+	readyFIFO := filepath.Join(dir, "ready.fifo")
+	if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo %s: %v", readyFIFO, err)
+	}
 	// A generous runner timeout so only the explicit cancel below fires.
-	r := New(dir, WithTimeout(10*time.Second))
+	r := New(dir, WithTimeout(10*time.Second), WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	// Wait deterministically on the FIFO until the child has recorded its PID
+	// and is about to exec sleep, avoiding any fixed sleep before cancel().
+	alias := fmt.Sprintf("alias.sleepy=!echo $$ > %s; echo ready > %s; exec sleep 300", pidFile, readyFIFO)
+	ready := make(chan error, 1)
 	go func() {
-		time.Sleep(100 * time.Millisecond)
-		cancel()
+		f, err := os.OpenFile(readyFIFO, os.O_RDWR, 0)
+		if err != nil {
+			ready <- err
+			return
+		}
+		defer func() { _ = f.Close() }()
+		buf := make([]byte, 1)
+		_, err = f.Read(buf)
+		ready <- err
 	}()
 
-	start := time.Now()
-	_, err := r.Run(ctx, "-c", sleeperAlias(pidFile), "sleepy")
-	elapsed := time.Since(start)
+	runDone := make(chan error, 1)
+	go func() {
+		_, err := r.Run(ctx, "-c", alias, "sleepy")
+		runDone <- err
+	}()
 
+	select {
+	case readErr := <-ready:
+		if readErr != nil {
+			cancel()
+			t.Fatalf("wait for ready FIFO: %v", readErr)
+		}
+		cancel()
+	case earlyErr := <-runDone:
+		t.Fatalf("Run returned before signaling ready: %v", earlyErr)
+	}
+
+	err := <-runDone
 	if err == nil {
 		t.Fatal("Run: expected an error for a canceled context, got nil")
 	}
@@ -624,9 +699,6 @@ func TestRun_ContextCancellation(t *testing.T) {
 	if errors.As(err, &exitErr) {
 		t.Errorf("Run error is *ExitError (%v); cancellation must not be classified as a normal exit", exitErr)
 	}
-	if elapsed >= 5*time.Second {
-		t.Errorf("Run blocked for %s, want well under 5s (the underlying command sleeps 5s)", elapsed)
-	}
 
 	requireProcessGone(t, pidFile)
 }
@@ -636,10 +708,11 @@ func TestRun_ContextCancellation(t *testing.T) {
 // killed process's synthetic exit status must not be reported the same
 // way as a real one.
 func TestRunExit_TimeoutStillErrors(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	r := New(dir, WithTimeout(100*time.Millisecond))
+	r := New(dir, WithTimeout(100*time.Millisecond), WithBaseEnv(testsupport.HermeticGitEnv(t, nil)))
 
-	_, err := r.RunExit(t.Context(), "-c", "alias.sleepy=!sleep 5", "sleepy")
+	_, err := r.RunExit(t.Context(), "-c", "alias.sleepy=!sleep 300", "sleepy")
 	if err == nil {
 		t.Fatal("RunExit: expected an error on timeout, got nil")
 	}

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -87,6 +88,7 @@ func observationFileMode(t *testing.T, path string) os.FileMode {
 }
 
 func TestObservationRegistryPrecedence(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical\n"})
 	w.initAndAdoptDocs()
 	absentHome := filepath.Join(t.TempDir(), "absent")
@@ -118,9 +120,11 @@ func TestObservationRegistryPrecedence(t *testing.T) {
 		{name: "lock timeout", primary: `{"version":2}`, lock: true, siblingStatus: timeout, stateError: "registry_lock_timeout"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := *w
-			fixture.t = t
+			fixture := w.clone(t)
 			fixture.home = tc.home
+			if tc.lock {
+				fixture.lockTimeout = 50 * time.Millisecond
+			}
 			if tc.home == "" {
 				fixture.home = t.TempDir()
 				if err := os.Chmod(fixture.home, 0755); err != nil {
@@ -142,7 +146,7 @@ func TestObservationRegistryPrecedence(t *testing.T) {
 			if tc.lock {
 				holdRegistryLock(t, lock)
 			}
-			status, fields := readObservedStatus(t, &fixture)
+			status, fields := readObservedStatus(t, fixture)
 			var compact bytes.Buffer
 			if err := json.Compact(&compact, status.SiblingsStatus); err != nil || compact.String() != tc.siblingStatus {
 				t.Fatalf("siblings_status = %s, want %s", status.SiblingsStatus, tc.siblingStatus)
@@ -242,6 +246,7 @@ func holdRegistryLock(t *testing.T, path string) {
 }
 
 func TestObservationStatusDuringIndexLock(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical\n", ".gitattributes": "*.md text eol=crlf\n"})
 	w.initAndAdoptDocs()
 	if got := readFile(t, w.appPath("docs/api.md")); got != "canonical\r\n" {
@@ -249,12 +254,18 @@ func TestObservationStatusDuringIndexLock(t *testing.T) {
 	}
 	gitDir := w.appPath(".git")
 	index := filepath.Join(gitDir, "index")
-	ready := filepath.Join(w.binDir, "index-ready")
-	release := filepath.Join(w.binDir, "index-release")
+	readyFIFO := filepath.Join(w.binDir, "index-ready.fifo")
+	releaseFIFO := filepath.Join(w.binDir, "index-release.fifo")
+	if err := syscall.Mkfifo(readyFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo ready: %v", err)
+	}
+	if err := syscall.Mkfifo(releaseFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo release: %v", err)
+	}
 	filter := filepath.Join(w.binDir, "hold-index")
 	writeExecutable(t, filter, `#!/bin/sh
-touch "$SANHO_TEST_INDEX_READY"
-while [ ! -f "$SANHO_TEST_INDEX_RELEASE" ]; do sleep 0.02; done
+echo ready > "$SANHO_TEST_INDEX_READY_FIFO"
+read -r _ < "$SANHO_TEST_INDEX_RELEASE_FIFO"
 exec cat
 `)
 	writeFile(t, filepath.Join(gitDir, "info", "attributes"), "README.md filter=hold\n")
@@ -263,7 +274,26 @@ exec cat
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-c", "filter.hold.clean="+filter, "add", "README.md")
 	cmd.Dir = w.app
-	cmd.Env = append(w.env(), "SANHO_TEST_INDEX_READY="+ready, "SANHO_TEST_INDEX_RELEASE="+release)
+	cmd.Env = append(w.env(),
+		"SANHO_TEST_INDEX_READY_FIFO="+readyFIFO,
+		"SANHO_TEST_INDEX_RELEASE_FIFO="+releaseFIFO,
+	)
+	// Keep releaseFIFO open read-write before spawning git so the release write
+	// stays buffered even if issued before the filter opens the FIFO for reading.
+	releaseFile, err := os.OpenFile(releaseFIFO, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatalf("open release FIFO: %v", err)
+	}
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			_, _ = releaseFile.WriteString("go\n")
+		})
+	}
+	t.Cleanup(func() {
+		release()
+		_ = releaseFile.Close()
+	})
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	if err := cmd.Start(); err != nil {
@@ -271,18 +301,28 @@ exec cat
 	}
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
-	t.Cleanup(func() { _ = os.WriteFile(release, nil, 0600) })
-	for {
-		if _, err := os.Stat(ready); err == nil {
-			break
+
+	ready := make(chan error, 1)
+	go func() {
+		f, err := os.OpenFile(readyFIFO, os.O_RDWR, 0)
+		if err != nil {
+			ready <- err
+			return
 		}
-		select {
-		case err := <-wait:
-			t.Fatalf("Git writer exited before taking the lock: %v: %s", err, &output)
-		case <-ctx.Done():
-			t.Fatal("Git writer did not enter the clean filter")
-		case <-time.After(10 * time.Millisecond):
+		defer func() { _ = f.Close() }()
+		buf := make([]byte, 1)
+		_, err = f.Read(buf)
+		ready <- err
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			t.Fatalf("wait for ready FIFO: %v", err)
 		}
+	case err := <-wait:
+		t.Fatalf("Git writer exited before taking the lock: %v: %s", err, &output)
+	case <-ctx.Done():
+		t.Fatal("Git writer did not enter the clean filter")
 	}
 	if _, err := os.Stat(index + ".lock"); err != nil {
 		t.Fatalf("Git writer did not hold the index lock: %v", err)
@@ -290,7 +330,7 @@ exec cat
 	before, mtime := readObservedIndex(t, index)
 	status, _ := readObservedStatus(t, w)
 	after, afterMtime := readObservedIndex(t, index)
-	writeFile(t, release, "")
+	release()
 	if err := <-wait; err != nil {
 		t.Fatalf("Git writer failed: %v: %s", err, &output)
 	}
@@ -327,6 +367,7 @@ func writeExecutable(t *testing.T, path, source string) {
 }
 
 func TestObservationGitHelpers(t *testing.T) {
+	t.Parallel()
 	const attrs = "*.md text eol=lf\n"
 	const middle = "first context\nsecond context\nthird context\nfourth context\n"
 	base := map[string]string{".gitattributes": attrs, "api.md": "base start\n" + middle + "base end\n"}
@@ -355,11 +396,11 @@ func TestObservationGitHelpers(t *testing.T) {
 touch "$SANHO_TEST_HELPER_MARKER"
 exit 23
 `)
-	t.Setenv("SANHO_TEST_HELPER_MARKER", marker)
+	w.setEnv("SANHO_TEST_HELPER_MARKER", marker)
 	localAttrs := filepath.Join(appGit, "info", "attributes")
 	cloneAttrs := filepath.Join(clone, "info", "attributes")
 	w.globalConfig = filepath.Join(w.binDir, "gitconfig")
-	writeFile(t, w.globalConfig, "")
+	writeFile(t, w.globalConfig, readFile(t, sharedHermeticConfig))
 
 	for _, tc := range []struct {
 		name, previewError string
@@ -374,7 +415,7 @@ exit 23
 		}},
 		{name: "remote insteadOf", previewError: "internal", setup: func(t *testing.T, w *world) {
 			setObservationConfig(t, w, clone, "url.ssh://observation.invalid/other.insteadOf", appGit, "--local")
-			t.Setenv("GIT_SSH_COMMAND", helper)
+			w.setEnv("GIT_SSH_COMMAND", helper)
 		}},
 		{name: "renormalization", previewError: "canonical_unreachable", setup: func(t *testing.T, w *world) {
 			setObservationConfig(t, w, clone, "merge.renormalize", "yes", "--local")
@@ -411,15 +452,14 @@ exit 23
 			writeExecutable(t, filepath.Join(hookDir, "reference-transaction"), "#!/bin/sh\nexec "+helper+"\n")
 			setObservationConfig(t, w, clone, "core.hooksPath", hookDir, "--local")
 			trace := filepath.Join(w.binDir, "trace")
-			t.Setenv("GIT_TRACE", trace)
-			t.Setenv("GIT_TRACE2_EVENT", trace)
+			w.setEnv("GIT_TRACE", trace)
+			w.setEnv("GIT_TRACE2_EVENT", trace)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := *w
-			fixture.t = t
-			tc.setup(t, &fixture)
-			status, _ := readObservedStatus(t, &fixture)
+			fixture := w.clone(t)
+			tc.setup(t, fixture)
+			status, _ := readObservedStatus(t, fixture)
 			if tc.unknownWorktree {
 				if status.WorkingCopy.Known || !reflect.DeepEqual(status.LocalReadiness.Sync.BlockedBy, []string{"working_copy_unknown"}) {
 					t.Fatalf("working_copy = %+v, readiness = %+v", status.WorkingCopy, status.LocalReadiness)
@@ -444,14 +484,13 @@ exit 23
 	}
 
 	t.Run("required global LFS outside docs and native check", func(t *testing.T) {
-		fixture := *w
-		fixture.t = t
-		setObservationConfig(t, &fixture, w.app, "filter.lfs.clean", helper, "--global")
-		setObservationConfig(t, &fixture, w.app, "filter.lfs.process", helper, "--global")
-		setObservationConfig(t, &fixture, w.app, "filter.lfs.required", "true", "--global")
+		fixture := w.clone(t)
+		setObservationConfig(t, fixture, w.app, "filter.lfs.clean", helper, "--global")
+		setObservationConfig(t, fixture, w.app, "filter.lfs.process", helper, "--global")
+		setObservationConfig(t, fixture, w.app, "filter.lfs.required", "true", "--global")
 		globalAttrs := filepath.Join(w.binDir, "git-attributes")
 		setObservationFile(t, globalAttrs, "README.md filter=lfs\n")
-		setObservationConfig(t, &fixture, w.app, "core.attributesFile", globalAttrs, "--global")
+		setObservationConfig(t, fixture, w.app, "core.attributesFile", globalAttrs, "--global")
 		setObservationFile(t, w.appPath("README.md"), "stat-dirty outside docs\n")
 		index := filepath.Join(appGit, "index")
 		doc := w.appPath("docs/api.md")
@@ -460,8 +499,8 @@ exit 23
 			t.Fatal(err)
 		}
 		indexBefore, mtime := readObservedIndex(t, index)
-		status, _ := readObservedStatus(t, &fixture)
-		verdict := previewVerdict(t, &fixture)
+		status, _ := readObservedStatus(t, fixture)
+		verdict := previewVerdict(t, fixture)
 		if !status.WorkingCopy.Known || !status.WorkingCopy.DocsClean || verdict.Verdict != "auto_merge" || !verdict.Publishes {
 			t.Fatalf("working_copy = %+v, preview = %+v", status.WorkingCopy, verdict)
 		}

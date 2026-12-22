@@ -10,6 +10,7 @@ import (
 )
 
 func TestExplicitTargetReadParity(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	caller := t.TempDir()
 	relative, err := filepath.Rel(resolvePath(t, caller), w.app)
@@ -56,6 +57,7 @@ func targetReadDocument(t *testing.T, stdout string) map[string]any {
 }
 
 func TestExplicitTargetRefusals(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	caller := t.TempDir()
@@ -80,18 +82,26 @@ func TestExplicitTargetRefusals(t *testing.T) {
 	if err := os.Chmod(probe, 0755); err != nil {
 		t.Fatal(err)
 	}
+	// Positive control: confirm <binDir>/sanho resolves git through w.binDir.
+	_ = w.runChild(caller, "-C", w.app, "status", "--json")
+	if !fileExists(t, probe+".called") {
+		t.Fatal("positive control failed: <binDir>/sanho did not invoke git probe on PATH")
+	}
+	if err := os.Remove(probe + ".called"); err != nil {
+		t.Fatalf("remove probe marker: %v", err)
+	}
 	for _, command := range [][]string{{"version", "--json"}, {"state", "--all", "--json"}} {
-		assertTargetRefusal(t, w.run(caller, append([]string{"-C", w.app}, command...)...), "invalid_arguments")
+		assertTargetRefusal(t, w.runChild(caller, append([]string{"-C", w.app}, command...)...), "invalid_arguments")
 	}
 	for _, command := range [][]string{
 		{"project"}, {"project", "add", "extra", "--docs-repo-url", w.origin}, {"workspace"}, {"hook", "pre-commit"},
 	} {
-		out := w.run(caller, append([]string{"-C", w.app}, command...)...)
+		out := w.runChild(caller, append([]string{"-C", w.app}, command...)...)
 		if out.exitCode != 1 || out.stdout != "" || !strings.Contains(out.stderr, "invalid arguments") {
 			t.Errorf("%q: target-less refusal = %+v", command, out)
 		}
 	}
-	assertTargetRefusal(t, w.run(caller, "state", "-C", "", "--json"), "invalid_arguments")
+	assertTargetRefusal(t, w.runChild(caller, "state", "-C", "", "--json"), "invalid_arguments")
 	if fileExists(t, w.home) || fileExists(t, probe+".called") {
 		t.Fatal("refusal created a Sanho home or invoked Git on an invalid argument")
 	}
@@ -109,6 +119,7 @@ func assertTargetRefusal(t *testing.T, res result, code string) {
 }
 
 func TestExplicitLinkedTarget(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "shared\ninitial\n"})
 	w.initAndAdoptDocs()
 	oldBase := w.canonicalHead()
@@ -141,12 +152,13 @@ func TestExplicitLinkedTarget(t *testing.T) {
 	t.Run("inherited index", func(t *testing.T) {
 		index := w.appPath(".git", "index")
 		before := readFile(t, index)
-		t.Setenv("GIT_INDEX_FILE", index)
-		selected := w.run(caller, "-C", linked, "check", "--require-clean", "--json")
+		indexed := w.clone(t)
+		indexed.setEnv("GIT_INDEX_FILE", index)
+		selected := indexed.run(caller, "-C", linked, "check", "--require-clean", "--json")
 		if selected.exitCode != 0 || readFile(t, index) != before {
 			t.Fatalf("explicit target did not isolate the inherited index: %+v", selected)
 		}
-		implicit := w.run(linked, "check", "--require-clean", "--json")
+		implicit := indexed.run(linked, "check", "--require-clean", "--json")
 		if implicit.exitCode != 1 || !strings.Contains(implicit.stdout, `"reason": "docs_dirty"`) {
 			t.Fatalf("implicit target did not use the inherited index: %+v", implicit)
 		}
@@ -191,4 +203,58 @@ func TestExplicitLinkedTarget(t *testing.T) {
 		t.Fatalf("degraded doctor used the wrong worktree: %s", doctor.stdout)
 	}
 	requireContains(t, "degraded doctor used borrowed config", doctor.stdout, w.appPath(".sanho.json"))
+}
+
+// TestWorkspaceDiscoveryRealGit replaces raw-argv discovery mocks with real
+// gitx worktree discovery across main, Unicode linked worktree, symlink alias,
+// nested subdirectory, and bare repositories.
+func TestWorkspaceDiscoveryRealGit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
+	w.initAndAdoptDocs()
+
+	parent := filepath.Dir(w.app)
+	linked := filepath.Join(parent, "caf\u00e9 linked worktree")
+	w.git(w.app, "worktree", "add", "-b", "discover-linked", linked)
+	linked = resolvePath(t, linked)
+	writeFile(t, filepath.Join(linked, ".sanho_base.json"), readFile(t, w.appPath(".sanho_base.json")))
+
+	alias := filepath.Join(t.TempDir(), "linked-alias")
+	if err := os.Symlink(linked, alias); err != nil {
+		t.Fatalf("symlink linked worktree: %v", err)
+	}
+	nested := filepath.Join(linked, "docs", "sub")
+	mkdirAll(t, nested)
+
+	for _, tc := range []struct {
+		name     string
+		dir      string
+		wantRoot string
+	}{
+		{name: "main", dir: w.app, wantRoot: w.app},
+		{name: "linked_unicode", dir: linked, wantRoot: linked},
+		{name: "symlink_to_linked", dir: alias, wantRoot: linked},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var status struct {
+				WorkspaceID string `json:"workspace_id"`
+			}
+			out := w.sanho(tc.dir, "status", "--json")
+			if err := json.Unmarshal([]byte(out.stdout), &status); err != nil {
+				t.Fatalf("decode status JSON: %v\n%s", err, out.stdout)
+			}
+			if status.WorkspaceID != "product:"+w.app {
+				t.Fatalf("workspace_id = %q, want %q", status.WorkspaceID, "product:"+w.app)
+			}
+			doctor := w.sanho(tc.dir, "doctor", "--json")
+			if report := targetReadDocument(t, doctor.stdout); report["workspace"] != tc.wantRoot {
+				t.Fatalf("doctor workspace = %v, want %q", report["workspace"], tc.wantRoot)
+			}
+		})
+	}
+
+	assertTargetRefusal(t, w.run(nested, "status", "--json"), "not_in_workspace")
+	assertTargetRefusal(t, w.run(t.TempDir(), "-C", nested, "status", "--json"), "not_in_workspace")
+	assertTargetRefusal(t, w.run(t.TempDir(), "-C", w.codeOrigin, "status", "--json"), "not_in_workspace")
+	assertTargetRefusal(t, w.run(w.codeOrigin, "status", "--json"), "not_in_workspace")
 }

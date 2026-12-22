@@ -71,6 +71,7 @@ func seedV1Workspace(t *testing.T, w *world, baseCommit string, withDaemonState 
 
 // Scenario 10 — migrate a v0.1 workspace, then run it again.
 func TestMigrateConvertsAV1WorkspaceAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 
 	// A v0.1 workspace already has docs committed, carrying the old
@@ -174,6 +175,7 @@ func TestMigrateConvertsAV1WorkspaceAndIsIdempotent(t *testing.T) {
 }
 
 func TestMigrateRefusesCustomHooksPathBeforeMutation(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	seedV1Workspace(t, w, w.canonicalHead(), true)
 	legacyPreCommit := readFile(t, w.hookPath("pre-commit"))
@@ -206,6 +208,7 @@ func TestMigrateRefusesCustomHooksPathBeforeMutation(t *testing.T) {
 }
 
 func TestMigrateManagesHusky9HooksWithExplicitOptIn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	writeFile(t, w.appPath("docs", "api.md"), "canonical api\n")
 	w.git(w.app, "add", "-A")
@@ -290,6 +293,7 @@ func TestMigrateManagesHusky9HooksWithExplicitOptIn(t *testing.T) {
 // Without the legacy state it says so and names the flag that supplies
 // it — guidance that succeeds where it is printed (D3).
 func TestMigrateRequiresTheDocsRepoURLWhenTheLegacyStateIsAbsent(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	seedV1Workspace(t, w, w.canonicalHead(), false)
 
@@ -307,6 +311,7 @@ func TestMigrateRequiresTheDocsRepoURLWhenTheLegacyStateIsAbsent(t *testing.T) {
 // the legacy-workspace contract step 1: a live v0.1 transaction is the one thing v0.2 will not
 // interpret, so migration refuses and names the v0.1 binary.
 func TestMigrateRefusesWhileV1TransactionStateExists(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	seedV1Workspace(t, w, w.canonicalHead(), true)
 	mkdirAll(t, w.appPath(".git", "sanho", "pull-commit"))
@@ -326,6 +331,7 @@ func TestMigrateRefusesWhileV1TransactionStateExists(t *testing.T) {
 }
 
 func TestMigrateRefusesWhileAPendingFixFileExists(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	seedV1Workspace(t, w, w.canonicalHead(), true)
 	writeFile(t, w.appPath(".sanho_pending_fix"), `{"base_hash":"x"}`)
@@ -341,6 +347,7 @@ func TestMigrateRefusesWhileAPendingFixFileExists(t *testing.T) {
 // installed but `migrate` has not run: commits keep working, and the
 // push boundary is where the migration is demanded.
 func TestV1WorkspaceDegradesSafelyBeforeMigration(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	seedV1Workspace(t, w, w.canonicalHead(), true)
 
@@ -419,6 +426,7 @@ func TestV1WorkspaceDegradesSafelyBeforeMigration(t *testing.T) {
 // A command outside any workspace names `sanho init`, and running it
 // there is exactly what makes the state right.
 func TestCommandsOutsideAWorkspaceNameInit(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 
 	out := w.run(w.app, "status")
@@ -443,6 +451,7 @@ func TestCommandsOutsideAWorkspaceNameInit(t *testing.T) {
 // unreachable docs repository leaves a workspace that is still v0.1, and
 // re-running it finishes the job.
 func TestMigratePreservesOtherProjectsAndResumes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	baseCommit := w.canonicalHead()
 
@@ -510,6 +519,7 @@ func TestMigratePreservesOtherProjectsAndResumes(t *testing.T) {
 // State provides the one read-only view of a v0.1 registry. Registry writers
 // still refuse so none can overwrite the daemon's project map before migrate.
 func TestStateReadsLegacyRegistryWithoutConvertingIt(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,6 +30,7 @@ const markerText = "<<<<<<< sanho-ours\nmine\n=======\ntheirs\n>>>>>>> sanho-ups
 // a gate aimed at the wrong action. The old scan walked the whole index
 // and did exactly that.
 func TestStagedScanIgnoresUnchangedFiles(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -52,6 +54,7 @@ func TestStagedScanIgnoresUnchangedFiles(t *testing.T) {
 // TestStagedScanStillCatchesStagedMarkers keeps the scoping from
 // hollowing the gate out.
 func TestStagedScanStillCatchesStagedMarkers(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -69,6 +72,7 @@ func TestStagedScanStillCatchesStagedMarkers(t *testing.T) {
 
 // TestStagedScanOnAnUnbornHead treats every staged docs path as added.
 func TestStagedScanOnAnUnbornHead(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	repo := newRepoHandle(t, dir)
 
@@ -88,6 +92,7 @@ func TestStagedScanOnAnUnbornHead(t *testing.T) {
 // review corrected it: what a publication introduces is measured
 // against the docs canonical already carries.
 func TestPushScanScopesToTheDiffAgainstCanonical(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -129,6 +134,7 @@ func TestPushScanScopesToTheDiffAgainstCanonical(t *testing.T) {
 // tree. Measured against what canonical actually publishes, it is
 // exactly what the next push would introduce.
 func TestPushScanCatchesMarkersCanonicalNeverSaw(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -164,6 +170,7 @@ func TestPushScanCatchesMarkersCanonicalNeverSaw(t *testing.T) {
 // head this repository has never imported: a tree it cannot resolve
 // cannot be diffed against, so the scan must not silently pass.
 func TestPushScanFallsBackToTheFullTreeForAnUnknownTree(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -183,6 +190,7 @@ func TestPushScanFallsBackToTheFullTreeForAnUnknownTree(t *testing.T) {
 // tip's docs are byte-identical to what is published, so there is
 // nothing to introduce and nothing to read.
 func TestPushScanSkipsATipCanonicalAlreadyCarries(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -214,10 +222,11 @@ func docsTreeOf(t *testing.T, repo *appgit.Repo, commit string) string {
 // not text, cannot carry a conflict marker, and must not block the
 // commit path merely for being big (C1 alignment).
 func TestOversizedBinaryDocsAreSkipped(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
-	repo := newRepoHandle(t, dir)
+	repo := newRepoHandle(t, dir).WithMaxScanSize(routineMaxScanSize)
 
-	blob := make([]byte, markers.MaxScanSize+4096)
+	blob := make([]byte, routineMaxScanSize+4096)
 	blob[10] = 0 // a NUL in the first 8 KiB: binary by the merge contract's rule
 	for i := range blob {
 		if i != 10 {
@@ -239,10 +248,11 @@ func TestOversizedBinaryDocsAreSkipped(t *testing.T) {
 // TestOversizedTextDocsStillFailClosed keeps audit H2's contract for the
 // case the size cap was written for.
 func TestOversizedTextDocsStillFailClosed(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
-	repo := newRepoHandle(t, dir)
+	repo := newRepoHandle(t, dir).WithMaxScanSize(routineMaxScanSize)
 
-	writeFile(t, dir, "docs/huge.md", []byte(strings.Repeat("a", markers.MaxScanSize+1)))
+	writeFile(t, dir, "docs/huge.md", []byte(strings.Repeat("a", int(routineMaxScanSize)+1)))
 	tip := commitAll(t, dir, "docs: add a huge text file")
 
 	_, err := repo.ScanDocsBlobsAgainst(context.Background(), "", tip)
@@ -256,17 +266,12 @@ func TestOversizedTextDocsStillFailClosed(t *testing.T) {
 
 // --- the perf smoke test (F-H4) ----------------------------------------
 
-// TestGateCostIsProportionalToTheChange is the smoke test the fix wave
-// owes: 500 docs files used to mean 1,000 git child processes per gate
-// (39 seconds at 4,000 files, which is where this started). Both gates
-// now spawn a bounded handful.
-//
-// The bound is deliberately loose — it is a smoke test on shared CI
-// hardware, not a benchmark — but two seconds is far below what
-// per-file spawning costs at this size.
+// TestGateCostIsProportionalToTheChange verifies that both marker gates run a
+// small, constant number of Git invocations independent of unchanged files
+// (500 bulk docs files here). Timing is logged passively only.
 func TestGateCostIsProportionalToTheChange(t *testing.T) {
 	const files = 500
-	const budget = 2 * time.Second
+	const maxInvocations = 16
 
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
@@ -276,26 +281,66 @@ func TestGateCostIsProportionalToTheChange(t *testing.T) {
 	}
 	tip := commitAll(t, dir, "docs: bulk import")
 
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatalf("locate git: %v", err)
+	}
+	bin := t.TempDir()
+	countFile := filepath.Join(bin, "git-count")
+	wrapper := filepath.Join(bin, "git")
+	script := "#!/bin/sh\nprintf 'x' >> " + shellQuote(countFile) + "\nexec " + shellQuote(realGit) + " \"$@\"\n"
+	if err := os.WriteFile(wrapper, []byte(script), 0755); err != nil {
+		t.Fatalf("write counting git wrapper: %v", err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	readCount := func() int {
+		data, err := os.ReadFile(countFile)
+		if errors.Is(err, os.ErrNotExist) {
+			return 0
+		}
+		if err != nil {
+			t.Fatalf("read git count: %v", err)
+		}
+		return len(data)
+	}
+	resetCount := func() {
+		if err := os.Remove(countFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("reset git count: %v", err)
+		}
+	}
+
+	resetCount()
 	started := time.Now()
 	if _, err := repo.ScanDocsBlobsAgainst(context.Background(), "", tip); err != nil {
 		t.Fatalf("full-tree scan of %d files: %v", files, err)
 	}
 	fullTree := time.Since(started)
-	if fullTree > budget {
-		t.Errorf("full-tree scan of %d files took %s, want under %s", files, fullTree, budget)
+	fullCalls := readCount()
+	if fullCalls == 0 {
+		t.Fatal("positive control failed: counting git wrapper recorded zero invocations for full-tree scan")
+	}
+	if fullCalls > maxInvocations {
+		t.Fatalf("full-tree scan spawned %d git processes for %d files, want <= %d", fullCalls, files, maxInvocations)
 	}
 
 	writeFile(t, dir, "docs/bulk/000.md", []byte("edited\n"))
 	gitRun(t, dir, "add", "--", "docs/bulk/000.md")
 
+	resetCount()
 	started = time.Now()
 	if _, err := repo.ScanStagedDocsForMarkers(context.Background()); err != nil {
 		t.Fatalf("staged scan: %v", err)
 	}
-	if staged := time.Since(started); staged > budget {
-		t.Errorf("staged scan with %d unchanged files took %s, want under %s", files, staged, budget)
+	stagedCalls := readCount()
+	if stagedCalls == 0 {
+		t.Fatal("positive control failed: counting git wrapper recorded zero invocations for staged scan")
 	}
-	t.Logf("500-file gate: full tree %s, staged diff %s", fullTree, time.Since(started))
+	if stagedCalls > maxInvocations {
+		t.Fatalf("staged scan spawned %d git processes with %d unchanged files, want <= %d", stagedCalls, files, maxInvocations)
+	}
+	t.Logf("500-file gate (passive): full tree %s (%d git calls), staged diff %s (%d git calls)",
+		fullTree, fullCalls, time.Since(started), stagedCalls)
 }
 
 // --- F-M7: validate every path before deleting anything ----------------
@@ -310,6 +355,7 @@ func TestGateCostIsProportionalToTheChange(t *testing.T) {
 // already removed. Validation therefore covers the whole path list
 // BEFORE the first deletion.
 func TestCheckoutDocsTreeRefusesEscapingPaths(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"..", ".git"} {
 		t.Run(name, func(t *testing.T) {
 			dir, _ := newRepoWithDocs(t)

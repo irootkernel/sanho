@@ -15,6 +15,7 @@ import (
 // carry its tree, so sync reports and does nothing — in particular it
 // creates no commit (the synchronization contract).
 func TestSyncUpToDate(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"a.md": "alpha\n"}
 	f := newFlow(t, files, files)
 	base := f.adoptCanonicalHeadAsBase(t)
@@ -41,6 +42,7 @@ func TestSyncUpToDate(t *testing.T) {
 // moved, so the merge re-adopts their own tree. Nothing needs doing and
 // nothing is done — in particular no empty commit is attempted.
 func TestSyncWithLocalCommitsAndUnmovedCanonical(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},
@@ -73,6 +75,7 @@ func TestSyncWithLocalCommitsAndUnmovedCanonical(t *testing.T) {
 // file rewritten, exactly one commit with the exact subject, touching
 // only docs — while the user's staged non-docs work stays staged.
 func TestSyncAdoptsUpstreamWhenLocalDocsAreUnchanged(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},
@@ -134,6 +137,7 @@ func TestSyncAdoptsUpstreamWhenLocalDocsAreUnchanged(t *testing.T) {
 // already in HEAD, which is exactly the diff-hygiene property D3 keeps
 // from v0.1's [SANHO] commits.
 func TestSyncThreeWayMerge(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n", "b.md": "beta\n"},
 		map[string]string{"a.md": "alpha\n", "b.md": "beta\n"},
@@ -173,6 +177,7 @@ func TestSyncThreeWayMerge(t *testing.T) {
 // says so with `--continue`, which is the moment — and the only moment —
 // the note clears and the base adopts the target.
 func TestSyncConflictThenResolve(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": hunkFile("A", "B", "C"), "b.md": hunkFile("A", "B", "C")},
 		map[string]string{"a.md": hunkFile("A", "B", "C"), "b.md": hunkFile("A", "B", "C")},
@@ -321,6 +326,7 @@ func TestSyncConflictThenResolve(t *testing.T) {
 // the conflict been dealt with — and an unrelated document cannot answer
 // it.
 func TestAnUnrelatedDocsCommitLeavesTheSyncOwed(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "canonical\n"},
 		map[string]string{"a.md": "canonical\n"},
@@ -361,6 +367,7 @@ func TestAnUnrelatedDocsCommitLeavesTheSyncOwed(t *testing.T) {
 // it twice reports that there is nothing to abort rather than acting
 // again.
 func TestSyncConflictThenAbort(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": hunkFile("A", "B", "C"), "keep.md": "keep\n"},
 		map[string]string{"a.md": hunkFile("A", "B", "C"), "keep.md": "keep\n"},
@@ -420,6 +427,7 @@ func TestSyncConflictThenAbort(t *testing.T) {
 // same path added on both sides conflicts. This is the state
 // publication directs users here from, so it has to work.
 func TestSyncWithoutARecordedBase(t *testing.T) {
+	t.Parallel()
 	t.Run("disjoint additions union cleanly", func(t *testing.T) {
 		f := newFlow(t,
 			map[string]string{"canonical.md": "from canonical\n"},
@@ -489,6 +497,7 @@ func TestSyncWithoutARecordedBase(t *testing.T) {
 // deletion. Merging from the empty tree — the missing-base rule — would
 // read b.md as an upstream addition and bring it back.
 func TestSyncWithALegacyBase(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n", "b.md": "beta\n"},
 		map[string]string{"a.md": "alpha\n", "b.md": "beta\n"},
@@ -518,6 +527,7 @@ func TestSyncWithALegacyBase(t *testing.T) {
 // proceeds; without one there is nothing to anchor to and the user is
 // sent to --rebase-onto.
 func TestSyncAfterAHistoryRewrite(t *testing.T) {
+	t.Parallel()
 	t.Run("re-anchors by the recorded docs tree", func(t *testing.T) {
 		f := newFlow(t,
 			map[string]string{"a.md": "alpha\n", "b.md": "beta\n"},
@@ -598,6 +608,7 @@ func TestSyncAfterAHistoryRewrite(t *testing.T) {
 // TestSyncRebaseOnto aims the merge at an older canonical commit, which
 // is the manual escape from a rewrite (the synchronization contract).
 func TestSyncRebaseOnto(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},
@@ -649,6 +660,7 @@ func TestSyncRebaseOnto(t *testing.T) {
 // choice, and a silent change to it would be a silent change to what the
 // documentation promises.
 func TestRebaseOntoRevivesDocsCanonicalDeleted(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"keep.md": "keep\n", "removed.md": "upstream removed this\n"},
 		map[string]string{"keep.md": "keep\n", "removed.md": "upstream removed this\n"},
@@ -693,6 +705,7 @@ func TestRebaseOntoRevivesDocsCanonicalDeleted(t *testing.T) {
 // leave the worktree *and* the index, so the sync commit records the
 // deletion rather than resurrecting the file.
 func TestSyncAppliesUpstreamDeletions(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n", "obsolete.md": "obsolete\n"},
 		map[string]string{"a.md": "alpha\n", "obsolete.md": "obsolete\n"},
@@ -724,6 +737,7 @@ func TestSyncAppliesUpstreamDeletions(t *testing.T) {
 // TestSyncRefusesDirtyDocs pins the synchronization contract guard on both halves of
 // "dirty", and pins that a refused sync is inert.
 func TestSyncRefusesDirtyDocs(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		dirty func(t *testing.T, f *flow)
@@ -782,6 +796,7 @@ func TestSyncRefusesDirtyDocs(t *testing.T) {
 // successful fetch (the private-clone contract), and a failed one must leave the workspace
 // exactly as it was.
 func TestSyncFailsClosedWhenCanonicalIsUnreachable(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},

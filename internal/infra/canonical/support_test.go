@@ -9,7 +9,15 @@ import (
 	"testing"
 
 	"github.com/irootkernel/sanho/internal/infra/gitx"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
+
+const routineMaxScanSize int64 = 16 << 10
+
+var emptyWorkRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+	_, err := gitx.New(dir).Run(context.Background(), "init", "--quiet", "-b", "main")
+	return err
+})
 
 // Every test in this package runs against a real git binary; there are
 // no fakes below the git boundary (AGENTS.md Git-boundary testing rule).
@@ -19,20 +27,35 @@ import (
 // hooks, signing), so a stray ~/.gitconfig must not be able to change
 // what these tests observe.
 func TestMain(m *testing.M) {
+	cfgDir, err := os.MkdirTemp("", "sanho-canonical-cfg-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create hermetic config dir: %v\n", err)
+		os.Exit(1)
+	}
+	cfgPath, err := testsupport.HermeticGitConfig(cfgDir)
+	if err != nil {
+		_ = os.RemoveAll(cfgDir)
+		fmt.Fprintf(os.Stderr, "write hermetic gitconfig: %v\n", err)
+		os.Exit(1)
+	}
 	for key, value := range map[string]string{
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
-		"GIT_CONFIG_SYSTEM":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_GLOBAL":   cfgPath,
 		"GIT_AUTHOR_NAME":     "Test Author",
 		"GIT_AUTHOR_EMAIL":    "author@example.test",
 		"GIT_COMMITTER_NAME":  "Test Committer",
 		"GIT_COMMITTER_EMAIL": "committer@example.test",
 	} {
 		if err := os.Setenv(key, value); err != nil {
+			_ = os.RemoveAll(cfgDir)
 			fmt.Fprintf(os.Stderr, "set %s: %v\n", key, err)
 			os.Exit(1)
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = emptyWorkRepoTemplate.Cleanup()
+	_ = os.RemoveAll(cfgDir)
+	os.Exit(code)
 }
 
 // entry is one file in a composed tree.
@@ -118,10 +141,10 @@ func materialize(t *testing.T, dir string, files map[string]entry) {
 func newWorkRepo(t *testing.T, name string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), name)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatalf("create %s: %v", dir, err)
+	emptyWorkRepoTemplate.CopyTo(t, dir)
+	if name != "seed" {
+		testsupport.PreserveOnFailure(t, testsupport.FailureOptions{WorkspaceDir: dir})
 	}
-	gitRun(t, dir, "init", "--quiet", "-b", "main")
 	return dir
 }
 

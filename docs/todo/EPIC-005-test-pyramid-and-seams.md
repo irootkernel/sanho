@@ -530,27 +530,27 @@ Verify `make test-unit`, `make test-deploy-unit`, and
 in-process under `-race` and `NO_NETWORK_ENV` (`GIT_ALLOW_PROTOCOL=file:ext`)
 without `bin/sanho`.
 
-- [ ] Update `Makefile` `test-int` (dropping `cli-build`, adding `NO_NETWORK_ENV`
+- [x] Update `Makefile` `test-int` (dropping `cli-build`, adding `NO_NETWORK_ENV`
   with `GIT_ALLOW_PROTOCOL=file:ext` and `-skip '^TestDeploy'`) and add
   `test-deploy-int` (`-run '^TestDeploy'`) (TSO-07, TSO-10).
-- [ ] Migrate `test/cli/integration` from `exec.Command(cliBinary)` to
+- [x] Migrate `test/cli/integration` from `exec.Command(cliBinary)` to
   in-process `cli.RunWithEnv` plus the `TestMain` `SANHO_INTEGRATION_HELPER=1`
   re-exec dispatcher and `<binDir>/sanho` wrapper; run `PATH` `git`-shim tests
   (`TestShowObservationDoesNotLazilyFetch` and `TestExplicitTargetRefusals`
   `probe`) through `<binDir>/sanho` as a child process with a positive control
   proving wrapper interception, and remove `version_test.go`'s redundant
   `go build` (TSO-03, TSO-05, TSO-07).
-- [ ] Wire `GoldenTemplate` (package-lifetime `TestMain` temp dir, pre-`sanho init`
+- [x] Wire `GoldenTemplate` (package-lifetime `TestMain` temp dir, pre-`sanho init`
   seeds), `HermeticGitEnv`, `PreserveOnFailure`, and millisecond `LockOptions`
   across `internal/infra/{gitx,appgit,canonical}`, `test/docsync`, and
   `test/cli/integration`; replace existing `t.Setenv` calls (`observation_test.go`,
   `surface_test.go`, `workspace_target_test.go`) with fixture-scoped `cli.Env`
   before enabling `t.Parallel()` (TSO-03, TSO-07).
-- [ ] Use `16 << 10` `MaxScanSize` options for routine `test-int` size-limit
+- [x] Use `16 << 10` `MaxScanSize` options for routine `test-int` size-limit
   tests and move real `10 MiB + 1` blob tests plus 20-iteration / multi-racer
   loops in `canonical/{merge_race_test.go,clone_race_test.go}` to `TestDeploy*`
   (`test-deploy-int`) (TSO-10).
-- [ ] Remove `time.Sleep` and `elapsed >=` assertions in `gitx/runner_test.go`
+- [x] Remove `time.Sleep` and `elapsed >=` assertions in `gitx/runner_test.go`
   and `observation_test.go`, and add real `gitx` linked-worktree/bare/symlink
   discovery coverage replacing `discoveryGitFunc` (TSO-01, TSO-05).
 

@@ -173,6 +173,7 @@ func (f *flow) publish(t *testing.T, tip, baseCommit string) (newHead, published
 // TestFlowCaseUpToDate: a tip whose docs already equal canonical
 // publishes nothing (the publication contract).
 func TestFlowCaseUpToDate(t *testing.T) {
+	t.Parallel()
 	files := map[string]entry{"a.md": text("alpha\n")}
 	f := newFlow(t, files, files)
 	ctx := context.Background()
@@ -206,6 +207,7 @@ func TestFlowCaseUpToDate(t *testing.T) {
 // tree is published on top of it (the publication contract), with the publication contract commit
 // convention and the actor as author.
 func TestFlowCaseFastForward(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},
@@ -265,6 +267,7 @@ func TestFlowCaseFastForward(t *testing.T) {
 // different file, so publication merges and continues without user
 // friction (the publication contract clean) — and never touches the worktree.
 func TestFlowCaseAutoMergeClean(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
@@ -333,6 +336,7 @@ func TestFlowCaseAutoMergeClean(t *testing.T) {
 // the merge conflicts, the paths are named, and origin is untouched
 // (the publication contract conflicted).
 func TestFlowCaseAutoMergeConflicted(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": hunkFile("A", "B", "C"), "b.md": hunkFile("A", "B", "C")},
 		map[string]entry{"a.md": hunkFile("A", "B", "C"), "b.md": hunkFile("A", "B", "C")},
@@ -402,6 +406,7 @@ func TestFlowCaseAutoMergeConflicted(t *testing.T) {
 // a commit with the recorded docs-base-tree still exists, so publication
 // re-anchors and proceeds (the publication contract, D2).
 func TestFlowCaseUnknownBaseReanchors(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},
@@ -487,6 +492,7 @@ func TestFlowCaseUnknownBaseReanchors(t *testing.T) {
 // nowhere in the rewritten history, which is the state the publication contract rejects with
 // the rewrite-recovery message.
 func TestFlowCaseUnknownBaseWithoutAnAnchor(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},
@@ -516,6 +522,7 @@ func TestFlowCaseUnknownBaseWithoutAnAnchor(t *testing.T) {
 // refetches, re-merges against the winner and publishes — the publication contract
 // bounded retry path over real git.
 func TestFlowCASRaceRetrySucceeds(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
@@ -583,6 +590,7 @@ func TestFlowCASRaceRetrySucceeds(t *testing.T) {
 // committed docs blobs, so markers that were committed by mistake never
 // reach canonical (the publication contract step 3).
 func TestFlowMarkerGateRejectsCommittedMarkers(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},
@@ -606,6 +614,7 @@ func TestFlowMarkerGateRejectsCommittedMarkers(t *testing.T) {
 // the real base file: the base moves only when the docs worktree equals
 // what was published.
 func TestFlowBaseAdvanceRule(t *testing.T) {
+	t.Parallel()
 	// advanceBase mirrors the publication contract step 6 over the real wsstate base file.
 	advanceBase := func(t *testing.T, f *flow, published, publishedTree string) bool {
 		t.Helper()
@@ -703,6 +712,7 @@ func TestFlowBaseAdvanceRule(t *testing.T) {
 // corner: the tip's docs tree is the empty tree, which is a legitimate
 // publication input rather than an error.
 func TestFlowDocsFreeTipPublishesTheEmptyTree(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},

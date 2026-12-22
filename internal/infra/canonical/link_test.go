@@ -29,6 +29,7 @@ type publishCanonicalPort interface {
 }
 
 func TestLinkAbsorbedByTipUsesContentRatherThanHistory(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
@@ -98,6 +99,7 @@ var (
 )
 
 func TestLinkExposesItsStore(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 
@@ -110,6 +112,7 @@ func TestLinkExposesItsStore(t *testing.T) {
 // TestLinkMergeDocsResolvesCommitsToDocsTrees asserts the adapter turns
 // the commit-shaped port arguments into the tree-shaped MergeTree inputs.
 func TestLinkMergeDocsResolvesCommitsToDocsTrees(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
 		map[string]entry{"a.md": text("alpha\n"), "b.md": text("beta\n")},
@@ -160,6 +163,7 @@ func TestLinkMergeDocsResolvesCommitsToDocsTrees(t *testing.T) {
 }
 
 func TestLinkFetchIntoApp(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]entry{"a.md": text("alpha\n")},
 		map[string]entry{"a.md": text("alpha\n")},

@@ -7,16 +7,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 func TestInspectionDerivedRunnerDrainsAndCountsBoundedOutput(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
+	env := testsupport.HermeticGitEnv(t, nil)
 	content := strings.Repeat("content\n", 10000)
-	written, err := New(dir).RunWithStdin(context.Background(), strings.NewReader(content), "hash-object", "-w", "--stdin")
+	written, err := New(dir, WithBaseEnv(env)).RunWithStdin(context.Background(), strings.NewReader(content), "hash-object", "-w", "--stdin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, err := NewInspection(context.Background(), dir)
+	runner, err := NewInspection(context.Background(), dir, WithBaseEnv(env))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +48,9 @@ func TestInspectionUnavailableWhenGitRejectsRequiredControl(t *testing.T) {
 }
 
 func TestInspectionDerivedRunnerOverridesExecutionConfiguration(t *testing.T) {
+	t.Parallel()
 	dir := newFixtureRepo(t)
+	env := testsupport.HermeticGitEnv(t, nil)
 	ctx := context.Background()
 	settings := map[string]string{
 		"core.fsmonitor": "false", "core.untrackedCache": "false",
@@ -52,11 +58,11 @@ func TestInspectionDerivedRunnerOverridesExecutionConfiguration(t *testing.T) {
 		"gc.auto": "0", "submodule.recurse": "false", "core.hooksPath": os.DevNull,
 	}
 	for key := range settings {
-		if _, err := New(dir).Run(ctx, "config", key, "true"); err != nil {
+		if _, err := New(dir, WithBaseEnv(env)).Run(ctx, "config", key, "true"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	runner, err := NewInspection(ctx, dir)
+	runner, err := NewInspection(ctx, dir, WithBaseEnv(env))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +71,7 @@ func TestInspectionDerivedRunnerOverridesExecutionConfiguration(t *testing.T) {
 		if got, err := derived.Line(ctx, "config", "--get", key); err != nil || got != want {
 			t.Fatalf("effective %s=%q, want %q: %v", key, got, want, err)
 		}
-		if got, err := New(dir).Line(ctx, "config", "--get", key); err != nil || got != "true" {
+		if got, err := New(dir, WithBaseEnv(env)).Line(ctx, "config", "--get", key); err != nil || got != "true" {
 			t.Fatalf("persisted %s changed to %q: %v", key, got, err)
 		}
 	}

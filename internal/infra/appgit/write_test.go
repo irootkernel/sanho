@@ -76,6 +76,7 @@ func buildDocsTree(t *testing.T, dir string, files map[string]blobSpec) string {
 }
 
 func TestDocsTreeChangedPathsReturnsSortedRepositoryPaths(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	from := buildDocsTree(t, dir, map[string]blobSpec{
 		"changed.md": regular("before\n"),
@@ -148,6 +149,7 @@ func seedWorkspace(t *testing.T) string {
 }
 
 func TestDocsCleanReportsTheDocsPathspecOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	tests := []struct {
@@ -220,6 +222,7 @@ func TestDocsCleanReportsTheDocsPathspecOnly(t *testing.T) {
 }
 
 func TestHeadDocsTree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("matches the committed docs tree", func(t *testing.T) {
@@ -277,6 +280,7 @@ func TestHeadDocsTree(t *testing.T) {
 }
 
 func TestCommitTreeResolvesTheRootTree(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 
 	got, err := newRepoHandle(t, dir).CommitTree(context.Background(), head)
@@ -293,6 +297,7 @@ func TestCommitTreeResolvesTheRootTree(t *testing.T) {
 // worktree *and* the index, which is exactly what a plain
 // `git checkout <tree> -- docs/` does not do.
 func TestCheckoutDocsTreeAppliesEveryKindOfChange(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 	repo := newRepoHandle(t, dir)
@@ -350,6 +355,7 @@ func TestCheckoutDocsTreeAppliesEveryKindOfChange(t *testing.T) {
 // makes sync safe to run in the middle of someone's work (D3): staged
 // non-docs content survives byte for byte.
 func TestCheckoutDocsTreeKeepsStagedNonDocsWork(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 
@@ -393,6 +399,7 @@ func TestCheckoutDocsTreeKeepsStagedNonDocsWork(t *testing.T) {
 }
 
 func TestCheckoutDocsTreePreservesModesAndSymlinks(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 	repo := newRepoHandle(t, dir)
@@ -431,6 +438,7 @@ func TestCheckoutDocsTreePreservesModesAndSymlinks(t *testing.T) {
 }
 
 func TestCheckoutDocsTreeToTheEmptyTreeRemovesEveryDocsFile(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 	repo := newRepoHandle(t, dir)
@@ -458,6 +466,7 @@ func TestCheckoutDocsTreeToTheEmptyTreeRemovesEveryDocsFile(t *testing.T) {
 // the restore has to take them back out of both the worktree and the
 // index.
 func TestRestoreDocsFromHeadDropsFilesHeadNeverHad(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 	repo := newRepoHandle(t, dir)
@@ -503,6 +512,7 @@ func TestRestoreDocsFromHeadDropsFilesHeadNeverHad(t *testing.T) {
 // TestCommitDocsRecordsOnlyDocs pins the synchronization contract commit: the docs
 // pathspec goes in, staged non-docs work stays staged.
 func TestCommitDocsRecordsOnlyDocs(t *testing.T) {
+	t.Parallel()
 	dir := seedWorkspace(t)
 	ctx := context.Background()
 	repo := newRepoHandle(t, dir)
@@ -552,6 +562,7 @@ func TestCommitDocsRecordsOnlyDocs(t *testing.T) {
 }
 
 func TestScanWorktreeDocsForMarkers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("names the files carrying markers", func(t *testing.T) {
@@ -608,13 +619,13 @@ func TestScanWorktreeDocsForMarkers(t *testing.T) {
 
 	t.Run("an oversized file is an error naming it", func(t *testing.T) {
 		dir := newRepo(t)
-		oversized := make([]byte, markers.MaxScanSize+1)
+		oversized := make([]byte, routineMaxScanSize+1)
 		for i := range oversized {
 			oversized[i] = 'x'
 		}
 		writeFile(t, dir, "docs/huge.md", oversized)
 
-		_, err := newRepoHandle(t, dir).ScanWorktreeDocsForMarkers(ctx)
+		_, err := newRepoHandle(t, dir).WithMaxScanSize(routineMaxScanSize).ScanWorktreeDocsForMarkers(ctx)
 		if err == nil {
 			t.Fatal("an oversized docs file passed the gate")
 		}

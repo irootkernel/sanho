@@ -13,26 +13,81 @@ import (
 	"github.com/irootkernel/sanho/internal/domain/markers"
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/gitx"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
+
+const routineMaxScanSize int64 = 16 << 10
 
 // Every test here runs against a real git binary in a temp repository;
 // nothing below the git boundary is faked (AGENTS.md Git-boundary testing rule).
 
+var (
+	emptyRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		_, err := gitx.New(dir).Run(context.Background(), "init", "--quiet", "-b", "main")
+		return err
+	})
+	repoWithDocsTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		r := gitx.New(dir)
+		ctx := context.Background()
+		if _, err := r.Run(ctx, "init", "--quiet", "-b", "main"); err != nil {
+			return err
+		}
+		for rel, content := range map[string]string{
+			"README.md":        "readme\n",
+			"docs/a.md":        "alpha\n",
+			"docs/nested/b.md": "beta\n",
+		} {
+			full := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(full, []byte(content), 0644); err != nil {
+				return err
+			}
+		}
+		if _, err := r.Run(ctx, "add", "-A", "--", "."); err != nil {
+			return err
+		}
+		_, err := r.Run(ctx, "commit", "--quiet", "--allow-empty", "-m", "docs: seed")
+		return err
+	})
+)
+
 func TestMain(m *testing.M) {
+	// Filter-process helper re-execs must not allocate package-level temp dirs.
+	if os.Getenv("SANHO_INSPECTION_FILTER_SENTINEL") != "" {
+		os.Exit(m.Run())
+	}
+	cfgDir, err := os.MkdirTemp("", "sanho-appgit-cfg-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create hermetic config dir: %v\n", err)
+		os.Exit(1)
+	}
+	cfgPath, err := testsupport.HermeticGitConfig(cfgDir)
+	if err != nil {
+		_ = os.RemoveAll(cfgDir)
+		fmt.Fprintf(os.Stderr, "write hermetic gitconfig: %v\n", err)
+		os.Exit(1)
+	}
 	for key, value := range map[string]string{
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
-		"GIT_CONFIG_SYSTEM":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_GLOBAL":   cfgPath,
 		"GIT_AUTHOR_NAME":     "Test Author",
 		"GIT_AUTHOR_EMAIL":    "author@example.test",
 		"GIT_COMMITTER_NAME":  "Test Committer",
 		"GIT_COMMITTER_EMAIL": "committer@example.test",
 	} {
 		if err := os.Setenv(key, value); err != nil {
+			_ = os.RemoveAll(cfgDir)
 			fmt.Fprintf(os.Stderr, "set %s: %v\n", key, err)
 			os.Exit(1)
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = emptyRepoTemplate.Cleanup()
+	_ = repoWithDocsTemplate.Cleanup()
+	_ = os.RemoveAll(cfgDir)
+	os.Exit(code)
 }
 
 func gitRun(t *testing.T, dir string, args ...string) string {
@@ -75,20 +130,17 @@ func commitAll(t *testing.T, dir, message string) string {
 func newRepo(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "app")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatalf("create %s: %v", dir, err)
-	}
-	gitRun(t, dir, "init", "--quiet", "-b", "main")
+	emptyRepoTemplate.CopyTo(t, dir)
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{WorkspaceDir: dir})
 	return dir
 }
 
 func newRepoWithDocs(t *testing.T) (dir string, head string) {
 	t.Helper()
-	dir = newRepo(t)
-	writeFile(t, dir, "README.md", []byte("readme\n"))
-	writeFile(t, dir, "docs/a.md", []byte("alpha\n"))
-	writeFile(t, dir, "docs/nested/b.md", []byte("beta\n"))
-	head = commitAll(t, dir, "docs: seed")
+	dir = filepath.Join(t.TempDir(), "app")
+	repoWithDocsTemplate.CopyTo(t, dir)
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{WorkspaceDir: dir})
+	head = gitLine(t, dir, "rev-parse", "HEAD")
 	return dir, head
 }
 
@@ -98,6 +150,7 @@ func newRepoHandle(t *testing.T, dir string) *appgit.Repo {
 }
 
 func TestNewAppliesDefaults(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 
 	repo := appgit.New(dir, "", nil)
@@ -114,6 +167,7 @@ func TestNewAppliesDefaults(t *testing.T) {
 }
 
 func TestDocsTreeOf(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -128,6 +182,7 @@ func TestDocsTreeOf(t *testing.T) {
 }
 
 func TestDocsTreeOfFallsBackToTheEmptyTree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "README.md", []byte("readme\n"))
 	head := commitAll(t, dir, "chore: no docs yet")
@@ -153,6 +208,7 @@ func TestDocsTreeOfFallsBackToTheEmptyTree(t *testing.T) {
 }
 
 func TestDocsTreeOfRejectsAnAbsentCommit(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -167,6 +223,7 @@ func TestDocsTreeOfRejectsAnAbsentCommit(t *testing.T) {
 }
 
 func TestScanDocsBlobsForMarkers(t *testing.T) {
+	t.Parallel()
 	const conflicted = "intro\n" +
 		"<<<<<<< sanho-ours\n" +
 		"mine\n" +
@@ -198,6 +255,7 @@ func TestScanDocsBlobsForMarkers(t *testing.T) {
 }
 
 func TestScanDocsBlobsForMarkersOnCleanDocs(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -213,6 +271,7 @@ func TestScanDocsBlobsForMarkersOnCleanDocs(t *testing.T) {
 // TestScanDocsBlobsForMarkersSkipsSymlinks asserts a symlink's blob (its
 // target path) is not scanned as text.
 func TestScanDocsBlobsForMarkersSkipsSymlinks(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/a.md", []byte("alpha\n"))
 	if err := os.Symlink("a.md", filepath.Join(dir, "docs", "link.md")); err != nil {
@@ -233,15 +292,16 @@ func TestScanDocsBlobsForMarkersSkipsSymlinks(t *testing.T) {
 // TestScanDocsBlobsForMarkersFailsOnOversizedBlob pins the merge contract: too-large
 // files are errors naming the file, never a silent pass.
 func TestScanDocsBlobsForMarkersFailsOnOversizedBlob(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
-	oversized := make([]byte, markers.MaxScanSize+1)
+	oversized := make([]byte, routineMaxScanSize+1)
 	for i := range oversized {
 		oversized[i] = 'x'
 	}
 	writeFile(t, dir, "docs/huge.md", oversized)
 	head := commitAll(t, dir, "docs: huge")
 
-	repo := newRepoHandle(t, dir)
+	repo := newRepoHandle(t, dir).WithMaxScanSize(routineMaxScanSize)
 	_, err := repo.ScanDocsBlobsAgainst(context.Background(), "", head)
 	if err == nil {
 		t.Fatal("an oversized docs blob passed the gate")
@@ -255,6 +315,7 @@ func TestScanDocsBlobsForMarkersFailsOnOversizedBlob(t *testing.T) {
 }
 
 func TestDocsCommitSubjects(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/a.md", []byte("one\n"))
 	base := commitAll(t, dir, "docs: first")
@@ -277,6 +338,7 @@ func TestDocsCommitSubjects(t *testing.T) {
 }
 
 func TestDocsCommitSubjectsWithoutABase(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/a.md", []byte("one\n"))
 	commitAll(t, dir, "docs: first")
@@ -308,6 +370,7 @@ func TestDocsCommitSubjectsWithoutABase(t *testing.T) {
 }
 
 func TestDocsCommitSubjectsIsEmptyWhenNothingTouchedDocs(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/a.md", []byte("one\n"))
 	base := commitAll(t, dir, "docs: first")
@@ -325,6 +388,7 @@ func TestDocsCommitSubjectsIsEmptyWhenNothingTouchedDocs(t *testing.T) {
 }
 
 func TestRepoIdentity(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -370,6 +434,7 @@ func TestRepoIdentity(t *testing.T) {
 }
 
 func TestRepoIdentityURLForms(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		url  string
 		want string
@@ -399,6 +464,7 @@ func TestRepoIdentityURLForms(t *testing.T) {
 }
 
 func TestRepoIdentityOnUnbornHead(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 
 	_, branch, err := newRepoHandle(t, dir).RepoIdentity(context.Background())
@@ -411,6 +477,7 @@ func TestRepoIdentityOnUnbornHead(t *testing.T) {
 }
 
 func TestWorktreeDocsTreeMatchesHeadWhenClean(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -429,6 +496,7 @@ func TestWorktreeDocsTreeMatchesHeadWhenClean(t *testing.T) {
 }
 
 func TestWorktreeDocsTreeSeesUncommittedEdits(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -468,6 +536,7 @@ func TestWorktreeDocsTreeSeesUncommittedEdits(t *testing.T) {
 // regression: hashing the docs worktree must not disturb work the user has
 // staged, which is the state a pre-push hook always runs in.
 func TestWorktreeDocsTreeLeavesTheRealIndexAlone(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -511,6 +580,7 @@ func TestWorktreeDocsTreeLeavesTheRealIndexAlone(t *testing.T) {
 // repository's index at all — not to read it, and, more importantly,
 // never to write into it.
 func TestWorktreeDocsTreeIgnoresAHostileInheritedIndexFile(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	writeFile(t, dir, "docs/a.md", []byte("alpha changed under a hostile GIT_INDEX_FILE\n"))
 
@@ -520,11 +590,10 @@ func TestWorktreeDocsTreeIgnoresAHostileInheritedIndexFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the other repository's index: %v", err)
 	}
-	t.Setenv("GIT_INDEX_FILE", otherIndexPath)
-	// Built AFTER the hostile value is in the environment, and asking for
-	// it explicitly — the shape the workspace's own runner has, and the
-	// only shape in which the ambient value reaches git at all.
-	repo := appgit.New(dir, appgit.DefaultDocsDir, gitx.New(dir, gitx.WithInheritedIndexFile()))
+	// Inject the hostile value via WithBaseEnv instead of process-global env so
+	// the test stays parallel-safe while still exercising WithInheritedIndexFile.
+	baseEnv := append(testsupport.HermeticGitEnv(t, nil), "GIT_INDEX_FILE="+otherIndexPath)
+	repo := appgit.New(dir, appgit.DefaultDocsDir, gitx.New(dir, gitx.WithBaseEnv(baseEnv), gitx.WithInheritedIndexFile()))
 
 	got, err := repo.WorktreeDocsTree(context.Background())
 	if err != nil {
@@ -557,6 +626,7 @@ func TestWorktreeDocsTreeIgnoresAHostileInheritedIndexFile(t *testing.T) {
 // ignore rules, and the base-advance rule must compare against what a
 // commit would contain.
 func TestWorktreeDocsTreeKeepsTrackedButIgnoredFiles(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	writeFile(t, dir, ".gitignore", []byte("docs/a.md\n"))
 	head := commitAll(t, dir, "chore: ignore a tracked docs file")
@@ -579,6 +649,7 @@ func TestWorktreeDocsTreeKeepsTrackedButIgnoredFiles(t *testing.T) {
 }
 
 func TestWorktreeDocsTreeWithoutADocsDirectory(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "README.md", []byte("readme\n"))
 	commitAll(t, dir, "chore: no docs")
@@ -600,6 +671,7 @@ func TestWorktreeDocsTreeWithoutADocsDirectory(t *testing.T) {
 }
 
 func TestWorktreeDocsTreeWithAnEmptyDocsDirectory(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "README.md", []byte("readme\n"))
 	commitAll(t, dir, "chore: no docs")
@@ -624,6 +696,7 @@ func TestWorktreeDocsTreeWithAnEmptyDocsDirectory(t *testing.T) {
 }
 
 func TestWorktreeDocsTreeOnUnbornHead(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/a.md", []byte("alpha\n"))
 
@@ -642,6 +715,7 @@ func TestWorktreeDocsTreeOnUnbornHead(t *testing.T) {
 // TestWorktreeDocsTreePreservesSymlinksAndModes keeps the git-native
 // content promise of the private-clone contract on the worktree side too.
 func TestWorktreeDocsTreePreservesSymlinksAndModes(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	writeFile(t, dir, "docs/target.md", []byte("target\n"))
 	writeFile(t, dir, "docs/run.sh", []byte("echo\n"))
@@ -671,6 +745,7 @@ func TestWorktreeDocsTreePreservesSymlinksAndModes(t *testing.T) {
 // caller is reasoning about pushing a branch, and a tag or a
 // remote-tracking ref of the same name is not one.
 func TestBranchCommitResolvesOnlyLocalBranches(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	gitRun(t, dir, "tag", "release")
 	gitRun(t, dir, "branch", "feature/nested")
@@ -706,6 +781,7 @@ func TestBranchCommitResolvesOnlyLocalBranches(t *testing.T) {
 // at a branch that does not exist yet, which is an ordinary state rather
 // than a failure.
 func TestBranchCommitReportsAnUnbornBranch(t *testing.T) {
+	t.Parallel()
 	repo := newRepoHandle(t, newRepo(t))
 
 	commit, found, err := repo.BranchCommit(context.Background(), "main")

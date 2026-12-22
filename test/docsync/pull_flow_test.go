@@ -14,6 +14,7 @@ import (
 // are canonical content unchanged, so they are simply replaced and the
 // base moves. Nothing is committed unless asked.
 func TestPullFastForwards(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},
@@ -48,6 +49,7 @@ func TestPullFastForwards(t *testing.T) {
 
 // TestPullWithCommit records the same update as a sync-style commit.
 func TestPullWithCommit(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t,
 		map[string]string{"a.md": "alpha\n"},
 		map[string]string{"a.md": "alpha\n"},
@@ -85,6 +87,7 @@ func TestPullWithCommit(t *testing.T) {
 // TestPullUpToDate: base is canonical head and the docs match it, so
 // pull reports and does nothing.
 func TestPullUpToDate(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{"a.md": "alpha\n"}
 	f := newFlow(t, files, files)
 	base := f.adoptCanonicalHeadAsBase(t)
@@ -110,6 +113,7 @@ func TestPullUpToDate(t *testing.T) {
 // message has to send the user to `sanho sync`, which succeeds in every
 // one of them (guidance closure, D3).
 func TestPullRefuses(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		arrange func(t *testing.T, f *flow)

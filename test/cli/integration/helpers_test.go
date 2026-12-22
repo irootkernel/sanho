@@ -1,47 +1,131 @@
-// Package integration drives the built `sanho` binary as a black box
-// against real git repositories (AGENTS.md testing rules).
+// Package integration drives the Sanho CLI in-process via cli.RunWithEnv
+// against real git repositories (AGENTS.md testing rules), re-executing the
+// -race-instrumented test binary via <binDir>/sanho for real git hook callbacks
+// and PATH git-shim tests.
 //
 // Every test builds its own world: a bare canonical origin, an
-// application repository, an isolated SANHO_HOME, and its own git
-// identity. Nothing here reaches the developer's ~/.gitconfig or
-// ~/.sanho, so a run is reproducible and leaves no trace.
-//
-// The suite is a smoke matrix, not the full one: it proves each command
-// and hook does its job end to end, in the shapes the four principles
-// turn on (offline commit succeeds, push publishes, conflicts route
-// through sync, dry-run changes nothing). P5 rebuilds the exhaustive
-// scenario matrix on top of it.
+// application repository, an isolated SANHO_HOME, and its own hermetic git
+// configuration and identity. Nothing here reaches the developer's
+// ~/.gitconfig or ~/.sanho, so a run is reproducible and leaves no trace.
 package integration
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/irootkernel/sanho/internal/buildinfo"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
+	"github.com/irootkernel/sanho/internal/interface/cli"
 )
 
-// cliBinary is the built binary under test, from SANHO_CLI_BINARY.
-var cliBinary string
+var (
+	testBuildInfo        = cli.BuildInfo{Version: buildinfo.ResolveVersion(buildinfo.CurrentVersion)}
+	testBinary           string
+	sharedHermeticConfig string
+
+	goldenBareTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		return runBootstrapGit(dir, "init", "--quiet", "-b", "main", "--bare")
+	})
+	goldenEmptyRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		return runBootstrapGit(dir, "init", "--quiet", "-b", "main")
+	})
+	goldenAppTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		if err := runBootstrapGit(dir, "init", "--quiet", "-b", "main"); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("readme\n"), 0644); err != nil {
+			return err
+		}
+		if err := runBootstrapGit(dir, "add", "-A"); err != nil {
+			return err
+		}
+		return runBootstrapGit(dir, "commit", "--quiet", "-m", "chore: seed repository")
+	})
+)
 
 func TestMain(m *testing.M) {
-	cliBinary = os.Getenv("SANHO_CLI_BINARY")
-	if cliBinary == "" {
-		// A stale or absent binary would silently test the wrong thing,
-		// so the suite refuses to guess where one might be.
-		println("SANHO_CLI_BINARY is not set; build the CLI first (make cli-build) and point SANHO_CLI_BINARY at bin/sanho")
-		os.Exit(0)
+	if os.Getenv("SANHO_INTEGRATION_HELPER") == "1" {
+		os.Exit(cli.Run(testBuildInfo, os.Args[1:], os.Stdout, os.Stderr))
 	}
-	if _, err := os.Stat(cliBinary); err != nil {
-		println("SANHO_CLI_BINARY does not exist:", cliBinary)
+
+	var err error
+	testBinary, err = os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve test executable: %v\n", err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	cfgDir, err := os.MkdirTemp("", "sanho-integration-cfg-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create hermetic config dir: %v\n", err)
+		os.Exit(1)
+	}
+	sharedHermeticConfig, err = testsupport.HermeticGitConfig(cfgDir)
+	if err != nil {
+		_ = os.RemoveAll(cfgDir)
+		fmt.Fprintf(os.Stderr, "write hermetic gitconfig: %v\n", err)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+	_ = goldenBareTemplate.Cleanup()
+	_ = goldenEmptyRepoTemplate.Cleanup()
+	_ = goldenAppTemplate.Cleanup()
+	_ = os.RemoveAll(cfgDir)
+	os.Exit(code)
+}
+
+func runBootstrapGit(dir string, args ...string) error {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=" + sharedHermeticConfig,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_AUTHOR_NAME=Test Author",
+		"GIT_AUTHOR_EMAIL=author@example.test",
+		"GIT_COMMITTER_NAME=Test Committer",
+		"GIT_COMMITTER_EMAIL=committer@example.test",
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git %s in %s: %w\n%s", strings.Join(args, " "), dir, err, out)
+	}
+	return nil
+}
+
+type commandLog struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *commandLog) add(line string) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.lines = append(l.lines, line)
+	l.mu.Unlock()
+}
+
+func (l *commandLog) text() string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
 }
 
 // world is one isolated fixture: a canonical origin, an app repository
-// with sanho on PATH, and a private SANHO_HOME.
+// with a <binDir>/sanho wrapper on PATH, a private SANHO_HOME, and a
+// per-test hermetic global git config.
 type world struct {
 	t *testing.T
 	// origin is the bare canonical docs repository.
@@ -54,9 +138,16 @@ type world struct {
 	app string
 	// home is this test's SANHO_HOME.
 	home string
-	// binDir holds a `sanho` shim for historical v0.1 hook fixtures.
+	// userHome isolates os.UserHomeDir for in-process CLI calls.
+	userHome string
+	// binDir holds the `sanho` re-exec wrapper (and optional test git shims).
 	binDir       string
 	globalConfig string
+	// extraEnv holds fixture-scoped KEY=VALUE overrides appended last.
+	extraEnv []string
+	// lockTimeout overrides the CLI's registry/canonical lock wait when > 0.
+	lockTimeout time.Duration
+	cmdLog      *commandLog
 }
 
 // newWorld seeds a canonical repository with docsFiles (nil means an
@@ -66,66 +157,138 @@ func newWorld(t *testing.T, docsFiles map[string]string) *world {
 	t.Helper()
 
 	root := t.TempDir()
+	globalCfg, err := testsupport.HermeticGitConfig(filepath.Join(root, "gitcfg"))
+	if err != nil {
+		t.Fatalf("write hermetic gitconfig: %v", err)
+	}
 	w := &world{
 		t:            t,
 		origin:       filepath.Join(root, "origin.git"),
 		codeOrigin:   filepath.Join(root, "code.git"),
 		app:          filepath.Join(root, "app"),
 		home:         filepath.Join(root, "sanho-home"),
+		userHome:     filepath.Join(root, "user-home"),
 		binDir:       filepath.Join(root, "bin"),
-		globalConfig: os.DevNull,
+		globalConfig: globalCfg,
+		cmdLog:       &commandLog{},
 	}
-	for _, dir := range []string{w.origin, w.codeOrigin, w.app, w.home, w.binDir} {
+	for _, dir := range []string{w.home, w.userHome, w.binDir} {
 		mkdirAll(t, dir)
 	}
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{
+		WorkspaceDir: w.app,
+		HookDirs:     []string{w.binDir},
+		CommandsLog:  w.cmdLog.text,
+		Summary: func() string {
+			return fmt.Sprintf("origin: %s\ncode_origin: %s\nsanho_home: %s\n", w.origin, w.codeOrigin, w.home)
+		},
+	})
+
+	goldenBareTemplate.CopyTo(t, w.origin)
+	goldenBareTemplate.CopyTo(t, w.codeOrigin)
+	goldenAppTemplate.CopyTo(t, w.app)
 	// macOS puts t.TempDir() under /var, a symlink to /private/var. sanho
 	// resolves symlinks when it records absolute paths, so the fixture
 	// resolves them too — otherwise every path comparison against the
 	// registry would silently never match.
 	w.app = resolvePath(t, w.app)
 
-	w.gitInit(w.origin, "--bare")
-	w.gitInit(w.codeOrigin, "--bare")
 	if docsFiles != nil {
 		w.seedCanonical(docsFiles)
 	}
-
-	w.gitInit(w.app)
 	w.git(w.app, "remote", "add", "origin", w.codeOrigin)
-	writeFile(t, filepath.Join(w.app, "README.md"), "readme\n")
-	w.git(w.app, "add", "-A")
-	w.git(w.app, "commit", "-m", "chore: seed repository")
-
 	w.installShim()
 	return w
 }
 
-// installShim puts a `sanho` executable on PATH that forwards to the
-// binary under test. Current hooks bind the installing binary by
-// absolute path; historical v0.1 hook fixtures still invoke this shim.
-func (w *world) installShim() {
-	w.t.Helper()
-
-	shim := filepath.Join(w.binDir, "sanho")
-	script := "#!/bin/sh\nexec " + cliBinary + " \"$@\"\n"
-	writeFile(w.t, shim, script)
-	if err := os.Chmod(shim, 0755); err != nil {
-		w.t.Fatalf("chmod shim: %v", err)
-	}
+// clone returns a shallow copy of w bound to t with an independent extraEnv slice.
+func (w *world) clone(t *testing.T) *world {
+	t.Helper()
+	cp := *w
+	cp.t = t
+	cp.extraEnv = append([]string(nil), w.extraEnv...)
+	return &cp
 }
 
-// env is the environment every command in this world runs with.
+// setEnv appends a fixture-scoped KEY=VALUE override without touching process env.
+func (w *world) setEnv(key, value string) {
+	w.extraEnv = append(w.extraEnv, key+"="+value)
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+func installSanhoWrapper(t *testing.T, binDir string) string {
+	t.Helper()
+	mkdirAll(t, binDir)
+	shim := filepath.Join(binDir, "sanho")
+	script := "#!/bin/sh\nSANHO_INTEGRATION_HELPER=1 exec " + shellQuote(testBinary) + " \"$@\"\n"
+	writeFile(t, shim, script)
+	if err := os.Chmod(shim, 0755); err != nil {
+		t.Fatalf("chmod shim: %v", err)
+	}
+	return shim
+}
+
+// installShim puts a `sanho` executable in w.binDir that re-execs the
+// -race-instrumented test binary with SANHO_INTEGRATION_HELPER=1 so hooks
+// satisfy hooks.go's basename == "sanho" check and PATH git-shim tests
+// execute with the test's modified PATH.
+func (w *world) installShim() {
+	w.t.Helper()
+	installSanhoWrapper(w.t, w.binDir)
+}
+
+// env is the isolated environment every command in this world runs with.
 func (w *world) env() []string {
-	return append(os.Environ(),
+	base := testsupport.HermeticGitEnv(w.t, nil)
+	env := make([]string, 0, len(base)+len(w.extraEnv)+10)
+	for _, entry := range base {
+		key, _, _ := strings.Cut(entry, "=")
+		switch key {
+		case "SANHO_HOME", "SANHO_ALLOW_DOCS_DELETION", "SANHO_INTEGRATION_HELPER",
+			"PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM":
+			continue
+		}
+		env = append(env, entry)
+	}
+	env = append(env,
 		"SANHO_HOME="+w.home,
 		"PATH="+w.binDir+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+w.globalConfig,
-		"GIT_CONFIG_SYSTEM="+os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
 		"GIT_AUTHOR_NAME=Test Author",
 		"GIT_AUTHOR_EMAIL=author@example.test",
 		"GIT_COMMITTER_NAME=Test Committer",
 		"GIT_COMMITTER_EMAIL=committer@example.test",
 	)
+	env = append(env, w.extraEnv...)
+	return env
+}
+
+func envLookupLast(env []string, key string) (string, bool) {
+	prefix := key + "="
+	for i := len(env) - 1; i >= 0; i-- {
+		if val, ok := strings.CutPrefix(env[i], prefix); ok {
+			return val, true
+		}
+	}
+	return "", false
+}
+
+func (w *world) cliEnv(dir string) cli.Env {
+	environ := w.env()
+	sanhoBin := filepath.Join(w.binDir, "sanho")
+	return cli.Env{
+		WorkDir:     dir,
+		LookupEnv:   func(key string) (string, bool) { return envLookupLast(environ, key) },
+		Environ:     func() []string { return append([]string(nil), environ...) },
+		Executable:  func() (string, error) { return sanhoBin, nil },
+		UserHomeDir: func() (string, error) { return w.userHome, nil },
+		LockTimeout: w.lockTimeout,
+	}
 }
 
 // result is one command invocation's outcome.
@@ -139,10 +302,22 @@ type result struct {
 // care which stream a line arrived on.
 func (r result) combined() string { return r.stdout + r.stderr }
 
-// run invokes the CLI in dir.
+// run invokes the CLI in-process in dir using cli.RunWithEnv.
 func (w *world) run(dir string, args ...string) result {
 	w.t.Helper()
-	return w.exec(dir, cliBinary, args...)
+	var stdout, stderr bytes.Buffer
+	code := cli.RunWithEnv(testBuildInfo, w.cliEnv(dir), args, &stdout, &stderr)
+	w.cmdLog.add(fmt.Sprintf("sanho(inproc) %s [dir=%s] -> exit %d", strings.Join(args, " "), dir, code))
+	return result{stdout: stdout.String(), stderr: stderr.String(), exitCode: code}
+}
+
+// runChild invokes <binDir>/sanho as a child process with w.env() so tests
+// that substitute a custom <binDir>/git shim on PATH intercept git calls.
+func (w *world) runChild(dir string, args ...string) result {
+	w.t.Helper()
+	sanhoBin := filepath.Join(w.binDir, "sanho")
+	res := w.exec(dir, sanhoBin, args...)
+	return res
 }
 
 // sanho invokes the CLI and fails the test on a non-zero exit.
@@ -193,6 +368,7 @@ func (w *world) exec(dir, program string, args ...string) result {
 		}
 		code = exitErr.ExitCode()
 	}
+	w.cmdLog.add(fmt.Sprintf("%s %s [dir=%s] -> exit %d", filepath.Base(program), strings.Join(args, " "), dir, code))
 	return result{stdout: stdout.String(), stderr: stderr.String(), exitCode: code}
 }
 
@@ -215,11 +391,8 @@ func (w *world) seedCanonical(files map[string]string) {
 	w.t.Helper()
 
 	seed := filepath.Join(filepath.Dir(w.origin), "seed")
-	mkdirAll(w.t, seed)
-	w.gitInit(seed)
-	for name, content := range files {
-		writeFile(w.t, filepath.Join(seed, filepath.FromSlash(name)), content)
-	}
+	goldenEmptyRepoTemplate.CopyTo(w.t, seed)
+	replaceContent(w.t, seed, files)
 	w.git(seed, "add", "-A")
 	w.git(seed, "commit", "-m", "canonical: seed")
 	w.git(seed, "push", "--quiet", w.origin, "main")

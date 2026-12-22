@@ -60,16 +60,20 @@ INT_INTERNAL_PACKAGES := \
 	./internal/infra/canonical \
 	./internal/infra/gitx
 
+INT_PACKAGES := $(INT_INTERNAL_PACKAGES) \
+	./test/docsync \
+	./test/cli/integration
+
 CHECK_PACKAGES := \
 	./internal/architecture \
 	$(UNIT_PACKAGES) \
-	$(INT_INTERNAL_PACKAGES) \
-	./test/cli/integration ./test/cli/e2e ./test/install ./test/docsync ./test/scale
+	$(INT_PACKAGES) \
+	./test/cli/e2e ./test/install ./test/scale
 
 .PHONY: \
 	cli-build cli-install install docs-check test-package-ownership test-architecture \
 	test test-prepare \
-	test-unit test-deploy-unit test-int test-e2e test-scale \
+	test-unit test-deploy-unit test-int test-deploy-int test-e2e test-scale \
 	build-cli install-cli
 
 # ---- CLI ----
@@ -138,10 +142,11 @@ test-unit:
 test-deploy-unit:
 	$(NO_NETWORK_ENV) $(GO) test $(UNIT_PACKAGES) -run '^TestDeploy' -count=1 -v -race
 
-test-int: cli-build
-	$(NO_NETWORK_ENV) $(GO) test $(INT_INTERNAL_PACKAGES) -count=1 -v -race
-	SANHO_CLI_BINARY="$(CURDIR)/$(CLI_BINARY)" $(GO) test ./test/cli/integration -count=1 -v -race -timeout 20m
-	$(GO) test ./test/docsync -count=1 -race
+test-int:
+	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -skip '^TestDeploy' -count=1 -v -race -timeout 20m
+
+test-deploy-int:
+	$(NO_NETWORK_ENV) $(GO) test $(INT_PACKAGES) -run '^TestDeploy' -count=1 -v -race -timeout 20m
 
 # test/cli/e2e is the v0.2 scenario suite restored by P5: the guidance
 # guidance-closure table, the scenario matrix, and process-level concurrency.

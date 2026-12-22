@@ -15,6 +15,7 @@ import (
 // registry administration, and the base re-derivation hooks.
 
 func TestStatusJSONSchema(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.advanceCanonical(map[string]string{
@@ -120,6 +121,7 @@ func TestStatusJSONSchema(t *testing.T) {
 }
 
 func TestStatusReportsDirtyDocsAsLocallyBlocked(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	writeFile(t, w.appPath("docs/api.md"), "working edit\n")
@@ -157,6 +159,7 @@ func TestStatusReportsDirtyDocsAsLocallyBlocked(t *testing.T) {
 }
 
 func TestDiffInspectsIncomingDocsWithoutChangingTheWorkspace(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.advanceCanonical(map[string]string{
@@ -186,6 +189,7 @@ func TestDiffInspectsIncomingDocsWithoutChangingTheWorkspace(t *testing.T) {
 }
 
 func TestDiffLocalComparesBaseWithApplicationHead(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local update", map[string]string{"api.md": "local api\n"})
@@ -205,6 +209,7 @@ func TestDiffLocalComparesBaseWithApplicationHead(t *testing.T) {
 }
 
 func TestDiffRefusesWithoutARecordedBase(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 	w.initWorkspace()
 
@@ -216,6 +221,7 @@ func TestDiffRefusesWithoutARecordedBase(t *testing.T) {
 }
 
 func TestInitReusesARegisteredProjectURL(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.sanho(w.app, "project", "add", "product", "--docs-repo-url", w.origin)
 
@@ -232,6 +238,7 @@ func TestInitReusesARegisteredProjectURL(t *testing.T) {
 }
 
 func TestInitRequiresAURLForAnUnregisteredProject(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	result := w.run(w.app, "init", "--project", "unregistered")
 	if result.exitCode != 1 {
@@ -244,6 +251,7 @@ func TestInitRequiresAURLForAnUnregisteredProject(t *testing.T) {
 }
 
 func TestWorkspaceForgetRemovesOnlyAnExplicitStaleRow(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	statePath := filepath.Join(w.home, "state.json")
@@ -290,6 +298,7 @@ func TestWorkspaceForgetRemovesOnlyAnExplicitStaleRow(t *testing.T) {
 }
 
 func TestWorkspaceForgetRefusesALiveCheckout(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	id := "product:" + w.app
@@ -304,6 +313,7 @@ func TestWorkspaceForgetRefusesALiveCheckout(t *testing.T) {
 }
 
 func TestCheckEvaluatesExplicitPolicies(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -347,6 +357,7 @@ func TestCheckEvaluatesExplicitPolicies(t *testing.T) {
 }
 
 func TestCheckRequiresAnExplicitPolicyAndHandlesEmptyCanonical(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 	w.initWorkspace()
 
@@ -361,6 +372,7 @@ func TestCheckRequiresAnExplicitPolicyAndHandlesEmptyCanonical(t *testing.T) {
 }
 
 func TestCheckOnlyRequiresCanonicalForCurrentPolicy(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -404,6 +416,7 @@ func TestCheckOnlyRequiresCanonicalForCurrentPolicy(t *testing.T) {
 }
 
 func TestCheckCleanReportsGitEvaluationFailure(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -424,6 +437,7 @@ func TestCheckCleanReportsGitEvaluationFailure(t *testing.T) {
 }
 
 func TestRegistryHidesAndPrunesSymlinkAliasesWithoutRewritingWorkspaceID(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -506,6 +520,7 @@ func TestRegistryHidesAndPrunesSymlinkAliasesWithoutRewritingWorkspaceID(t *test
 // so a machine reader never has to strip English off the channel it
 // parses.
 func TestJSONErrorsCarryAMachineEnvelope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 
 	out := w.run(w.app, "status", "--json")
@@ -538,6 +553,7 @@ func TestJSONErrorsCarryAMachineEnvelope(t *testing.T) {
 }
 
 func TestSyncJSONSchema(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "line one\nline two\n"})
 	w.initAndAdoptDocs()
 
@@ -609,6 +625,7 @@ func TestSyncJSONSchema(t *testing.T) {
 }
 
 func TestStateJSONScopesToTheWorkspaceProjectAndAllWithFlag(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.sanho(w.app, "project", "add", "other", "--docs-repo-url", "https://example.test/other.git")
@@ -657,6 +674,7 @@ func TestStateJSONScopesToTheWorkspaceProjectAndAllWithFlag(t *testing.T) {
 }
 
 func TestProjectAddGuardsURLConflictsAndDeleteGuardsWorkspaces(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -687,6 +705,7 @@ func TestProjectAddGuardsURLConflictsAndDeleteGuardsWorkspaces(t *testing.T) {
 // HEAD moves it is recomputed from the trailers of the newly
 // checked-out history — not carried across from the previous branch.
 func TestBranchSwitchReDerivesTheBase(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -723,6 +742,7 @@ func TestBranchSwitchReDerivesTheBase(t *testing.T) {
 }
 
 func TestDoctorJSONSchemaAndCleanRemoveDocs(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -766,6 +786,7 @@ func TestDoctorJSONSchemaAndCleanRemoveDocs(t *testing.T) {
 // records the update in history, and `sync --rebase-onto` accepts an
 // explicit canonical target (and rejects one canonical does not have).
 func TestPullCommitAndSyncRebaseOntoFlags(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -817,6 +838,7 @@ func TestPullCommitAndSyncRebaseOntoFlags(t *testing.T) {
 }
 
 func TestRewrittenHistoryRecoveryPublishesWithoutARestampCommit(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical v1\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: publish v2", map[string]string{"api.md": "canonical v2\n"})
@@ -886,6 +908,7 @@ func TestRewrittenHistoryRecoveryPublishesWithoutARestampCommit(t *testing.T) {
 }
 
 func TestLogObservationSkipsSignatureVerification(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical\n"})
 	w.initAndAdoptDocs()
 	clone := w.appPath(".git", "sanho", "canonical")
@@ -907,7 +930,7 @@ canonical: signed fixture
 	w.git(clone, "update-ref", ref, signed)
 	marker := filepath.Join(w.binDir, "gpg-called")
 	verifier := filepath.Join(w.binDir, "gpg")
-	t.Setenv("SANHO_TEST_GPG_MARKER", marker)
+	w.setEnv("SANHO_TEST_GPG_MARKER", marker)
 	writeExecutable(t, verifier, "#!/bin/sh\ntouch \"$SANHO_TEST_GPG_MARKER\"\nexit 1\n")
 	w.git(clone, "config", "log.showSignature", "true")
 	w.git(clone, "config", "gpg.program", verifier)
@@ -933,6 +956,7 @@ canonical: signed fixture
 // TestLogJSONSchema pins the reverse-traceability document: what
 // publication has always recorded in canonical commits, now readable.
 func TestLogJSONSchema(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local update", map[string]string{"api.md": "local api\n"})
@@ -1022,6 +1046,7 @@ func TestLogJSONSchema(t *testing.T) {
 // exists to serve: a canonical nothing has published into, and a
 // workspace whose base is unusable. Neither may refuse.
 func TestLogSurvivesTheStatesItIsAdvisedIn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 	w.initWorkspace()
 
@@ -1041,6 +1066,7 @@ func TestLogSurvivesTheStatesItIsAdvisedIn(t *testing.T) {
 }
 
 func TestLogRejectsUnusableArgumentsWithAnEnvelope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -1065,6 +1091,7 @@ func TestLogRejectsUnusableArgumentsWithAnEnvelope(t *testing.T) {
 // TestLogFiltersBySource is the question the multi-repository model
 // makes people ask: which of these documents came from which repository.
 func TestLogFiltersBySource(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local update", map[string]string{"api.md": "local api\n"})
@@ -1145,6 +1172,7 @@ type logDocument struct {
 // nothing inside it could render the envelope. These fail before a
 // workspace is resolved, which is why no init is needed.
 func TestMalformedInvocationWritesAnEnvelope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 
 	for _, args := range [][]string{
@@ -1169,6 +1197,7 @@ func TestMalformedInvocationWritesAnEnvelope(t *testing.T) {
 // boundary. `sanho hook` is the one git itself invokes, so its failure
 // mode is worth proving against the real binary.
 func TestUnknownSubcommandIsRefused(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 
 	out := w.run(w.app, "hook", "no-such-hook")
@@ -1182,6 +1211,7 @@ func TestUnknownSubcommandIsRefused(t *testing.T) {
 }
 
 func TestLogReportsAMissingClone(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -1198,6 +1228,7 @@ func TestLogReportsAMissingClone(t *testing.T) {
 }
 
 func TestShowObservationDoesNotLazilyFetch(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical\n"})
 	w.initAndAdoptDocs()
 	clone := w.appPath(".git", "sanho", "canonical")
@@ -1215,9 +1246,10 @@ func TestShowObservationDoesNotLazilyFetch(t *testing.T) {
 	writeExecutable(t, filepath.Join(w.binDir, "fetch-sentinel"), "#!/bin/sh\ntouch \"$SANHO_TEST_FETCH_MARKER\"\nexit 1\n")
 	w.git(clone, "config", "remote.origin.url", "ext::fetch-sentinel")
 	w.git(clone, "config", "protocol.ext.allow", "always")
-	t.Setenv("SANHO_TEST_FETCH_MARKER", filepath.Join(w.binDir, "fetch-control"))
+	controlMarker := filepath.Join(w.binDir, "fetch-control")
+	w.setEnv("SANHO_TEST_FETCH_MARKER", controlMarker)
 	w.gitExit(clone, "cat-file", "blob", blob)
-	if !fileExists(t, os.Getenv("SANHO_TEST_FETCH_MARKER")) {
+	if !fileExists(t, controlMarker) {
 		t.Fatal("Git did not attempt a lazy fetch in the positive control")
 	}
 
@@ -1225,10 +1257,15 @@ func TestShowObservationDoesNotLazilyFetch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SANHO_TEST_REAL_GIT", realGit)
-	t.Setenv("SANHO_TEST_CANONICAL", clone)
+	wrapControl := filepath.Join(w.binDir, "git-wrapped-control")
+	w.setEnv("SANHO_TEST_REAL_GIT", realGit)
+	w.setEnv("SANHO_TEST_CANONICAL", clone)
+	w.setEnv("SANHO_TEST_GIT_WRAPPED", wrapControl)
 	writeExecutable(t, filepath.Join(w.binDir, "git"), `#!/bin/sh
 if [ "$PWD" = "$SANHO_TEST_CANONICAL" ]; then
+  if [ -n "${SANHO_TEST_GIT_WRAPPED:-}" ]; then
+    : > "$SANHO_TEST_GIT_WRAPPED"
+  fi
   case " $* " in
     *" --no-lazy-fetch "*) ;;
     *) printf '%s\n' "$*" >> "$SANHO_TEST_UNGUARDED_GIT" ;;
@@ -1244,13 +1281,17 @@ exec "$SANHO_TEST_REAL_GIT" "$@"
 		{name: "document", args: []string{"--path", "api.md"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fixture := *w
-			fixture.t = t
+			fixture := w.clone(t)
 			fetchMarker := filepath.Join(w.binDir, tc.name+"-fetch")
 			unguarded := filepath.Join(w.binDir, tc.name+"-unguarded")
-			t.Setenv("SANHO_TEST_FETCH_MARKER", fetchMarker)
-			t.Setenv("SANHO_TEST_UNGUARDED_GIT", unguarded)
-			out := fixture.run(w.app, append([]string{"show", head, "--json"}, tc.args...)...)
+			wrapped := filepath.Join(w.binDir, tc.name+"-wrapped")
+			fixture.setEnv("SANHO_TEST_FETCH_MARKER", fetchMarker)
+			fixture.setEnv("SANHO_TEST_UNGUARDED_GIT", unguarded)
+			fixture.setEnv("SANHO_TEST_GIT_WRAPPED", wrapped)
+			out := fixture.runChild(w.app, append([]string{"show", head, "--json"}, tc.args...)...)
+			if !fileExists(t, wrapped) {
+				t.Fatal("positive control failed: <binDir>/sanho did not invoke git wrapper on PATH")
+			}
 			requireAbsentObservationFile(t, fetchMarker)
 			if fileExists(t, unguarded) {
 				t.Fatalf("canonical Git calls lacked --no-lazy-fetch:\n%s", readFile(t, unguarded))
@@ -1263,6 +1304,7 @@ exec "$SANHO_TEST_REAL_GIT" "$@"
 }
 
 func TestShowJSONSchema(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{
 		"api.md":          "canonical api\n",
 		"guides/setup.md": "setup guide\n",
@@ -1329,6 +1371,7 @@ func TestShowJSONSchema(t *testing.T) {
 // candidate carries no provenance to decode. Only its content can settle
 // whether it is the right anchor.
 func TestShowReadsWhatRewriteRecoveryNeeds(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local update", map[string]string{"api.md": "local api\n"})
@@ -1349,6 +1392,7 @@ func TestShowReadsWhatRewriteRecoveryNeeds(t *testing.T) {
 }
 
 func TestShowRejectsUnusableTargetsWithAnEnvelope(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	head := w.canonicalHead()

@@ -238,7 +238,7 @@ this closeout.
 | TASK-017 | Toolchain, static checks, and stdlib-only failure-forensics harness foundation | Completed | None |
 | TASK-018 | Open narrow internal testability seams across CLI and infrastructure adapters | Completed | TASK-017 |
 | TASK-019 | Eliminate prose/help/source string-matching tests and partition `test-unit` vs. `test-deploy-unit` | Completed | TASK-018 |
-| TASK-020 | Realign integration tier (`test-int` vs. `test-deploy-int`) with in-process CLI composition and network-free golden Git fixtures | Planned | TASK-019 |
+| TASK-020 | Realign integration tier (`test-int` vs. `test-deploy-int`) with in-process CLI composition and network-free golden Git fixtures | Completed | TASK-019 |
 | TASK-021 | Streamline E2E suites (`test-e2e` vs. `test-deploy-e2e`) for flaky-free process isolation and cadence separation | Planned | TASK-020 |
 | TASK-022 | Align Gaori, CI triggers, and canonical release/validation documentation, and run full Epic verification | Planned | TASK-021 |
 

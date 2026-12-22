@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/registry"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 	"github.com/irootkernel/sanho/internal/interface/cli"
 )
@@ -28,8 +30,12 @@ func hermeticSeamEnv() []string {
 		env = append(env, kv)
 	}
 	return append(env,
+		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_CONFIG_SYSTEM="+os.DevNull,
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ALLOW_PROTOCOL=file:ext",
+		"GIT_SSH_COMMAND=/usr/bin/false",
 		"GIT_AUTHOR_NAME=Seam Test",
 		"GIT_AUTHOR_EMAIL=seam@example.test",
 		"GIT_COMMITTER_NAME=Seam Test",
@@ -93,6 +99,12 @@ func initAppAndCanonical(t *testing.T, env []string) (appDir, remoteDir, seedCom
 	seamGit(t, seedDir, env, "push", "--quiet", "origin", "main")
 
 	appDir = t.TempDir()
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{
+		WorkspaceDir: appDir,
+		Summary: func() string {
+			return fmt.Sprintf("remote: %s\nseed_commit: %s\n", remoteDir, seedCommit)
+		},
+	})
 	seamGit(t, appDir, env, "init", "--quiet", "-b", "main")
 	seamGit(t, appDir, env, "config", "user.name", "Seam Test")
 	seamGit(t, appDir, env, "config", "user.email", "seam@example.test")
@@ -116,6 +128,7 @@ func assertDefaultHooksUseExecutable(t *testing.T, appDir, expectedExe string) {
 }
 
 func TestRunWithEnvExecutableInDefaultHooks(t *testing.T) {
+	t.Parallel()
 	baseEnv := hermeticSeamEnv()
 	fixedNow := time.Date(2026, 6, 1, 9, 30, 0, 0, time.UTC)
 
@@ -267,6 +280,7 @@ func TestRunWithEnvExecutableInDefaultHooks(t *testing.T) {
 }
 
 func TestRunWithEnvConcurrentRace(t *testing.T) {
+	t.Parallel()
 	baseEnv := hermeticSeamEnv()
 	origCwd, err := os.Getwd()
 	if err != nil {
@@ -391,6 +405,7 @@ func TestRunWithEnvConcurrentRace(t *testing.T) {
 }
 
 func TestOpenWorkspaceWithPolicyExplicitTargetInvokesGit(t *testing.T) {
+	t.Parallel()
 	shimDir := t.TempDir()
 	logFile := filepath.Join(t.TempDir(), "git.log")
 	shim := filepath.Join(shimDir, "git")
@@ -398,25 +413,37 @@ func TestOpenWorkspaceWithPolicyExplicitTargetInvokesGit(t *testing.T) {
 	if err := os.WriteFile(shim, []byte(script), 0755); err != nil {
 		t.Fatalf("write git shim: %v", err)
 	}
+	sanhoBin := installSanhoWrapper(t, shimDir)
 	origPath := os.Getenv("PATH")
-	t.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath)
+	home := filepath.Join(t.TempDir(), "home")
+	childEnv := []string{
+		"PATH=" + shimDir + string(os.PathListSeparator) + origPath,
+		"SANHO_HOME=" + home,
+	}
+
+	runChild := func(dir string, args ...string) (int, string, string) {
+		t.Helper()
+		cmd := exec.Command(sanhoBin, args...)
+		cmd.Dir = dir
+		cmd.Env = childEnv
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		code := 0
+		if err != nil {
+			var exitErr *exec.ExitError
+			if !asExitError(err, &exitErr) {
+				t.Fatalf("run %s %v: %v", sanhoBin, args, err)
+			}
+			code = exitErr.ExitCode()
+		}
+		return code, stdout.String(), stderr.String()
+	}
 
 	nonRepoDir := t.TempDir()
-	home := filepath.Join(t.TempDir(), "home")
-	env := cli.Env{
-		WorkDir: nonRepoDir,
-		LookupEnv: func(key string) (string, bool) {
-			if key == "SANHO_HOME" {
-				return home, true
-			}
-			return "", false
-		},
-		Environ: func() []string { return []string{"PATH=" + shimDir + string(os.PathListSeparator) + origPath} },
-	}
-	var stdout, stderr bytes.Buffer
-	code := cli.RunWithEnv(cli.BuildInfo{Version: "v0.0.0-test"}, env, []string{"status"}, &stdout, &stderr)
+	code, _, stderr := runChild(nonRepoDir, "status")
 	if code != 1 {
-		t.Fatalf("implicit non-repo status exit = %d, want 1; stderr = %q", code, stderr.String())
+		t.Fatalf("implicit non-repo status exit = %d, want 1; stderr = %q", code, stderr)
 	}
 	if logged, err := os.ReadFile(logFile); err == nil && len(logged) > 0 {
 		t.Fatalf("implicit non-repo status unexpectedly invoked git:\n%s", string(logged))
@@ -426,9 +453,7 @@ func TestOpenWorkspaceWithPolicyExplicitTargetInvokesGit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(explicitDir, ".git"), []byte("gitdir: /nonexistent\n"), 0644); err != nil {
 		t.Fatalf("write .git marker: %v", err)
 	}
-	stdout.Reset()
-	stderr.Reset()
-	code = cli.RunWithEnv(cli.BuildInfo{Version: "v0.0.0-test"}, env, []string{"-C", explicitDir, "status"}, &stdout, &stderr)
+	code, _, _ = runChild(nonRepoDir, "-C", explicitDir, "status")
 	if code != 1 {
 		t.Fatalf("-C status exit = %d, want 1", code)
 	}
@@ -439,29 +464,40 @@ func TestOpenWorkspaceWithPolicyExplicitTargetInvokesGit(t *testing.T) {
 }
 
 func TestWorkspaceDiscoveryFailures(t *testing.T) {
+	t.Parallel()
 	origPath := os.Getenv("PATH")
 
 	runWithShim := func(t *testing.T, script, workDir string, args ...string) (int, string, string) {
 		t.Helper()
 		shimDir := t.TempDir()
+		calledMarker := filepath.Join(t.TempDir(), "git-called")
 		shim := filepath.Join(shimDir, "git")
-		if err := os.WriteFile(shim, []byte("#!/bin/sh\n"+script+"\n"), 0755); err != nil {
+		wrapped := "#!/bin/sh\n: > " + shellQuote(calledMarker) + "\n" + script + "\n"
+		if err := os.WriteFile(shim, []byte(wrapped), 0755); err != nil {
 			t.Fatalf("write git shim: %v", err)
 		}
-		t.Setenv("PATH", shimDir+string(os.PathListSeparator)+origPath)
+		sanhoBin := installSanhoWrapper(t, shimDir)
 		home := filepath.Join(t.TempDir(), "home")
-		env := cli.Env{
-			WorkDir: workDir,
-			LookupEnv: func(key string) (string, bool) {
-				if key == "SANHO_HOME" {
-					return home, true
-				}
-				return "", false
-			},
-			Environ: func() []string { return []string{"PATH=" + shimDir + string(os.PathListSeparator) + origPath} },
+		cmd := exec.Command(sanhoBin, args...)
+		cmd.Dir = workDir
+		cmd.Env = []string{
+			"PATH=" + shimDir + string(os.PathListSeparator) + origPath,
+			"SANHO_HOME=" + home,
 		}
 		var stdout, stderr bytes.Buffer
-		code := cli.RunWithEnv(cli.BuildInfo{Version: "v0.0.0-test"}, env, args, &stdout, &stderr)
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		code := 0
+		if err != nil {
+			var exitErr *exec.ExitError
+			if !asExitError(err, &exitErr) {
+				t.Fatalf("run %s %v: %v", sanhoBin, args, err)
+			}
+			code = exitErr.ExitCode()
+		}
+		if !fileExists(t, calledMarker) {
+			t.Fatalf("positive control failed: <shimDir>/sanho did not invoke git shim for %v", args)
+		}
 		return code, stdout.String(), stderr.String()
 	}
 
@@ -547,6 +583,7 @@ esac`, root)
 }
 
 func TestEnvStdinInHookPrePush(t *testing.T) {
+	t.Parallel()
 	baseEnv := hermeticSeamEnv()
 	appDir, remoteDir, _ := initAppAndCanonical(t, baseEnv)
 	home := filepath.Join(t.TempDir(), "home")

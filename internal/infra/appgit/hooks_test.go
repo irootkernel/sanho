@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/irootkernel/sanho/internal/infra/appgit"
+	"github.com/irootkernel/sanho/internal/infra/gitx"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 // The the hook contract installer, against real git hook directories. The property
@@ -80,6 +82,7 @@ func currentLine(t *testing.T, repo *appgit.Repo, name string) string {
 }
 
 func TestInstallHooksCreatesTheSixHooks(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -131,6 +134,7 @@ func TestInstallHooksCreatesTheSixHooks(t *testing.T) {
 }
 
 func TestInstallHooksRefusesCustomHooksPathWithoutWritingIt(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	custom := filepath.Join(dir, ".githooks")
@@ -153,13 +157,17 @@ func TestInstallHooksRefusesCustomHooksPathWithoutWritingIt(t *testing.T) {
 }
 
 func TestInstallHooksRefusesGlobalCustomHooksPath(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	globalConfig := filepath.Join(t.TempDir(), "gitconfig")
-	t.Setenv("GIT_CONFIG_GLOBAL", globalConfig)
+	baseEnv := append(testsupport.HermeticGitEnv(t, nil), "GIT_CONFIG_GLOBAL="+globalConfig)
+	runner := gitx.New(dir, gitx.WithBaseEnv(baseEnv))
 	custom := filepath.Join(t.TempDir(), "shared-hooks")
-	gitRun(t, dir, "config", "--global", "core.hooksPath", custom)
+	if _, err := runner.Run(context.Background(), "config", "--global", "core.hooksPath", custom); err != nil {
+		t.Fatalf("config --global core.hooksPath: %v", err)
+	}
 
-	err := newRepoHandle(t, dir).InstallHooks(context.Background())
+	err := appgit.New(dir, "docs", runner).InstallHooks(context.Background())
 	if !errors.Is(err, appgit.ErrCustomHooksPath) {
 		t.Fatalf("InstallHooks() = %v, want ErrCustomHooksPath", err)
 	}
@@ -169,6 +177,7 @@ func TestInstallHooksRefusesGlobalCustomHooksPath(t *testing.T) {
 }
 
 func TestInstallHooksManagesRepositoryLocalCustomPathWithOptIn(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	custom := filepath.Join(dir, ".githooks")
 	if err := os.MkdirAll(custom, 0755); err != nil {
@@ -223,6 +232,7 @@ func TestInstallHooksManagesRepositoryLocalCustomPathWithOptIn(t *testing.T) {
 }
 
 func TestDetectHookConfigRefusesPathOutsideWorktree(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	outside := filepath.Join(t.TempDir(), "shared-hooks")
 	gitRun(t, dir, "config", "core.hooksPath", outside)
@@ -234,6 +244,7 @@ func TestDetectHookConfigRefusesPathOutsideWorktree(t *testing.T) {
 }
 
 func TestDetectHookConfigRefusesSymlinkedRepositoryLocalPath(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	realDir := filepath.Join(dir, ".real-hooks")
 	if err := os.MkdirAll(realDir, 0755); err != nil {
@@ -252,6 +263,7 @@ func TestDetectHookConfigRefusesSymlinkedRepositoryLocalPath(t *testing.T) {
 }
 
 func TestDetectHookConfigRefusesUnrecognizedHuskyLayout(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	shimDir := filepath.Join(dir, ".husky", "_")
 	if err := os.MkdirAll(shimDir, 0755); err != nil {
@@ -269,6 +281,7 @@ func TestDetectHookConfigRefusesUnrecognizedHuskyLayout(t *testing.T) {
 }
 
 func TestInstallHooksManagesRecognizedHusky9WithoutChangingShims(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	husky := filepath.Join(dir, ".husky")
 	shimDir := filepath.Join(husky, "_")
@@ -328,6 +341,7 @@ sh -e "$s" "$@"
 }
 
 func TestInstallHooksIsIdempotent(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -352,6 +366,7 @@ func TestInstallHooksIsIdempotent(t *testing.T) {
 // line. Structured recognition must replace the old line rather than
 // confusing the substring for the current form or leaving both behind.
 func TestInstallHooksUpgradesTheLegacyPrePushLine(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -370,6 +385,7 @@ func TestInstallHooksUpgradesTheLegacyPrePushLine(t *testing.T) {
 }
 
 func TestInstallHooksMovesAnUpgradedLineAfterForeignCommands(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	writeHook(t, dir, "pre-commit", "#!/bin/sh\nsanho hook pre-commit\necho still-runs\n", 0755)
@@ -384,6 +400,7 @@ func TestInstallHooksMovesAnUpgradedLineAfterForeignCommands(t *testing.T) {
 }
 
 func TestInstallHooksPreservesForeignContent(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -401,6 +418,7 @@ func TestInstallHooksPreservesForeignContent(t *testing.T) {
 }
 
 func TestInstallHooksInsertsBeforeATrailingExit(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -418,6 +436,7 @@ func TestInstallHooksInsertsBeforeATrailingExit(t *testing.T) {
 }
 
 func TestInstallHooksRepairsANonExecutableHook(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -436,6 +455,7 @@ func TestInstallHooksRepairsANonExecutableHook(t *testing.T) {
 }
 
 func TestRemoveHooksDeletesShebangOnlyFiles(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -457,6 +477,7 @@ func TestRemoveHooksDeletesShebangOnlyFiles(t *testing.T) {
 }
 
 func TestRemoveHooksPreservesForeignContentAndTheExecutableBit(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -489,6 +510,7 @@ func TestRemoveHooksPreservesForeignContentAndTheExecutableBit(t *testing.T) {
 // including the post-commit hook v0.2 has no replacement for and the
 // unquoted pre-push line.
 func TestRemoveHooksRemovesTheLegacyV01Lines(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -516,6 +538,7 @@ func TestRemoveHooksRemovesTheLegacyV01Lines(t *testing.T) {
 }
 
 func TestRemoveHooksRecognizesGeneratedLinesFromAnotherInstallation(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -536,6 +559,7 @@ func TestRemoveHooksRecognizesGeneratedLinesFromAnotherInstallation(t *testing.T
 }
 
 func TestRemoveHooksDoesNotClaimAnotherAbsoluteCommand(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	foreign := "#!/bin/sh\n/usr/local/bin/team-tool hook pre-commit\n"
@@ -550,6 +574,7 @@ func TestRemoveHooksDoesNotClaimAnotherAbsoluteCommand(t *testing.T) {
 }
 
 func TestHooksStatusReportsInstalledMissingAndDuplicated(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -599,6 +624,7 @@ func TestHooksStatusReportsInstalledMissingAndDuplicated(t *testing.T) {
 // repository means their edits to land there; severing that silently is
 // a change they did not ask for and would not see.
 func TestInstallHooksRefusesASymlinkedHook(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 
@@ -641,6 +667,7 @@ func TestInstallHooksRefusesASymlinkedHook(t *testing.T) {
 // is for, a commented-out line they meant to restore. Comments are
 // content.
 func TestRemoveHooksKeepsAUsersCommentOnlyHook(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()

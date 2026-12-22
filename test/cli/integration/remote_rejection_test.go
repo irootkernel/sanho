@@ -8,6 +8,7 @@ import (
 )
 
 func TestCanonicalServerRejectionBlocksAppPushAndSamePushRetries(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	canonicalBefore := w.canonicalHead()

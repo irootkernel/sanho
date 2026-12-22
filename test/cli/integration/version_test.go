@@ -4,82 +4,79 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/irootkernel/sanho/internal/interface/cli"
 )
 
 func TestVersionJSONSchema(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	t.Setenv("SANHO_HOME", filepath.Join(dir, "unused-sanho-home"))
-	repo, err := filepath.Abs("../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	const releaseVersion = "v9.8.7"
-	releaseBinary := filepath.Join(dir, "sanho-release")
-	build := exec.CommandContext(t.Context(), filepath.Join(repo, "scripts", "toolchain"), "go", "build",
-		"-ldflags", "-X main.version="+releaseVersion, "-o", releaseBinary, "./cmd/sanho")
-	build.Dir = repo
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build release-style sanho: %v\n%s", err, output)
+	home := filepath.Join(dir, "unused-sanho-home")
+	env := cli.Env{
+		WorkDir: dir,
+		LookupEnv: func(key string) (string, bool) {
+			if key == "SANHO_HOME" {
+				return home, true
+			}
+			return "", false
+		},
+		Environ: func() []string { return []string{"SANHO_HOME=" + home} },
 	}
 
 	for _, tc := range []struct {
-		name, binary, version string
+		name    string
+		info    cli.BuildInfo
+		wantVer string
+		wantSHA string
 	}{
-		{name: "checkout", binary: cliBinary},
-		{name: "release", binary: releaseBinary, version: releaseVersion},
+		{name: "checkout", info: testBuildInfo, wantVer: testBuildInfo.Version, wantSHA: "null"},
+		{name: "release", info: cli.BuildInfo{Version: "v9.8.7"}, wantVer: "v9.8.7", wantSHA: "null"},
+		{name: "development_sha", info: cli.BuildInfo{Version: "v1.2.3", GitSHA: "abc123def456"}, wantVer: "v1.2.3", wantSHA: `"abc123def456"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			version := tc.version
-			if version == "" {
-				// The checkout binary can also be supplied with a VERSION override.
-				text := runVersion(t, dir, tc.binary, "version")
-				value, hasPrefix := strings.CutPrefix(text, "sanho ")
-				value, hasLF := strings.CutSuffix(value, "\n")
-				if !hasPrefix || !hasLF || value == "" || strings.Contains(value, "\n") {
-					t.Fatalf("unexpected version text: %q", text)
-				}
-				version = value
+			t.Parallel()
+			text := runVersionWithEnv(t, tc.info, env, "version")
+			value, hasPrefix := strings.CutPrefix(text, "sanho ")
+			value, hasLF := strings.CutSuffix(value, "\n")
+			if !hasPrefix || !hasLF || value != tc.wantVer {
+				t.Fatalf("version = %q, want %q", text, "sanho "+tc.wantVer+"\n")
 			}
 
-			encodedVersion, err := json.Marshal(version)
+			encodedVersion, err := json.Marshal(tc.wantVer)
 			if err != nil {
 				t.Fatal(err)
 			}
 			wantCompact := fmt.Sprintf("{\"name\":\"sanho\",\"version\":%s}\n", encodedVersion)
-			if got := runVersion(t, dir, tc.binary, "version", "--json"); got != wantCompact {
+			if got := runVersionWithEnv(t, tc.info, env, "version", "--json"); got != wantCompact {
 				t.Errorf("version --json = %q, want %q", got, wantCompact)
 			}
-			wantVerbose := fmt.Sprintf("{\"name\":\"sanho\",\"version\":%s,\"git_sha\":null}\n", encodedVersion)
-			if got := runVersion(t, dir, tc.binary, "version", "--verbose", "--json"); got != wantVerbose {
+			wantVerbose := fmt.Sprintf("{\"name\":\"sanho\",\"version\":%s,\"git_sha\":%s}\n", encodedVersion, tc.wantSHA)
+			if got := runVersionWithEnv(t, tc.info, env, "version", "--verbose", "--json"); got != wantVerbose {
 				t.Errorf("version --verbose --json = %q, want %q", got, wantVerbose)
 			}
 			var contract struct {
 				Version string `json:"version"`
 			}
-			out := runVersion(t, dir, tc.binary, "version", "--contract", "--json")
+			out := runVersionWithEnv(t, tc.info, env, "version", "--contract", "--json")
 			if err := json.Unmarshal([]byte(out), &contract); err != nil {
 				t.Fatalf("parse handshake: %v", err)
 			}
-			if contract.Version != version {
-				t.Errorf("handshake version = %q, want %q", contract.Version, version)
+			if contract.Version != tc.wantVer {
+				t.Errorf("handshake version = %q, want %q", contract.Version, tc.wantVer)
 			}
 		})
 	}
 }
 
-func runVersion(t *testing.T, dir, binary string, args ...string) string {
+func runVersionWithEnv(t *testing.T, info cli.BuildInfo, env cli.Env, args ...string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), binary, args...)
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	stdout, err := cmd.Output()
-	if err != nil || stderr.Len() != 0 {
-		t.Fatalf("%v: %v, stderr = %q", args, err, stderr.String())
+	var stdout, stderr bytes.Buffer
+	code := cli.RunWithEnv(info, env, args, &stdout, &stderr)
+	if code != 0 || stderr.Len() != 0 {
+		t.Fatalf("%v: exit=%d, stderr=%q", args, code, stderr.String())
 	}
-	return string(stdout)
+	return stdout.String()
 }

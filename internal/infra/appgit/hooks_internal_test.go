@@ -10,6 +10,7 @@ import (
 )
 
 func TestGeneratedHookLinesPreserveForeignExitSemantics(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		foreign    string
@@ -48,6 +49,7 @@ func TestGeneratedHookLinesPreserveForeignExitSemantics(t *testing.T) {
 }
 
 func TestInsertHookLinePreservesDynamicExitAndConstantExit(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		foreign    string
@@ -83,6 +85,7 @@ func TestInsertHookLinePreservesDynamicExitAndConstantExit(t *testing.T) {
 }
 
 func TestShellQuoteRoundTripsAnApostrophe(t *testing.T) {
+	t.Parallel()
 	value := "/tmp/Sanho's bin/sanho"
 	command := "value=" + shellQuote(value) + "; [ \"$value\" = " + shellQuote(value) + " ]"
 	if err := exec.Command("/bin/sh", "-c", command).Run(); err != nil {

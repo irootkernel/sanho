@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/irootkernel/sanho/internal/domain/markers"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 )
 
 // newOrigin creates a bare canonical docs repository seeded with one
@@ -59,7 +60,15 @@ func commitToOrigin(t *testing.T, origin, branch string, files map[string]entry)
 // ensureStore builds a clone of origin under a fresh common dir.
 func ensureStore(t *testing.T, origin string) *Store {
 	t.Helper()
-	store, err := Ensure(context.Background(), t.TempDir(), origin)
+	commonDir := t.TempDir()
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{
+		PackageName: "internal/infra/canonical/store",
+		GitDir:      commonDir,
+		Summary: func() string {
+			return "origin: " + origin + "\n"
+		},
+	})
+	store, err := Ensure(context.Background(), commonDir, origin)
 	if err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
@@ -67,6 +76,7 @@ func ensureStore(t *testing.T, origin string) *Store {
 }
 
 func TestEnsureCreatesCloneOnMain(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	commonDir := t.TempDir()
 
@@ -96,6 +106,7 @@ func TestEnsureCreatesCloneOnMain(t *testing.T) {
 }
 
 func TestEnsureFallsBackToMaster(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "master", map[string]entry{"a.md": text("a\n")})
 
 	store := ensureStore(t, origin)
@@ -115,6 +126,7 @@ func TestEnsureFallsBackToMaster(t *testing.T) {
 // TestOpenReadsBackPersistedBranch asserts the publication branch
 // survives process boundaries without a network round-trip.
 func TestOpenReadsBackPersistedBranch(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "master", map[string]entry{"a.md": text("a\n")})
 	commonDir := t.TempDir()
 
@@ -132,6 +144,7 @@ func TestOpenReadsBackPersistedBranch(t *testing.T) {
 }
 
 func TestOpenRejectsMissingClone(t *testing.T) {
+	t.Parallel()
 	if _, err := Open(t.TempDir(), "https://example.test/docs.git"); err == nil {
 		t.Fatal("Open accepted a common dir with no clone")
 	}
@@ -140,6 +153,7 @@ func TestOpenRejectsMissingClone(t *testing.T) {
 // TestEnsureIsIdempotentAndRepairsOrigin asserts a second Ensure reuses
 // the clone and reconciles a changed docs repository URL.
 func TestEnsureIsIdempotentAndRepairsOrigin(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	moved := newOrigin(t, "main", map[string]entry{"a.md": text("moved\n")})
 	commonDir := t.TempDir()
@@ -176,6 +190,7 @@ func TestEnsureIsIdempotentAndRepairsOrigin(t *testing.T) {
 }
 
 func TestEnsureFailsOnUnreachableOrigin(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "absent.git")
 	commonDir := t.TempDir()
 
@@ -192,6 +207,7 @@ func TestEnsureFailsOnUnreachableOrigin(t *testing.T) {
 }
 
 func TestFetchRecordsAgeAndAdvancesHead(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -237,6 +253,7 @@ func TestFetchRecordsAgeAndAdvancesHead(t *testing.T) {
 }
 
 func TestAgeReportsNoFetchWhenMarkerAbsent(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 
@@ -256,6 +273,7 @@ func TestAgeReportsNoFetchWhenMarkerAbsent(t *testing.T) {
 }
 
 func TestFetchFailsClosedOnUnreachableOrigin(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 
@@ -272,6 +290,7 @@ func TestFetchFailsClosedOnUnreachableOrigin(t *testing.T) {
 }
 
 func TestResolveCommitIsAncestorAndDistance(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -339,6 +358,7 @@ func TestResolveCommitIsAncestorAndDistance(t *testing.T) {
 }
 
 func TestFindCommitByDocsTree(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -378,6 +398,7 @@ func TestFindCommitByDocsTree(t *testing.T) {
 }
 
 func TestFetchFromAppMakesTipTreesAddressable(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -414,6 +435,7 @@ func TestFetchFromAppMakesTipTreesAddressable(t *testing.T) {
 }
 
 func TestGcAutoMaintainsThePrivateClone(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	// Force the auto threshold low and keep maintenance in the process so
@@ -432,6 +454,7 @@ func TestGcAutoMaintainsThePrivateClone(t *testing.T) {
 }
 
 func TestFetchIntoApp(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("canonical a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -459,6 +482,7 @@ func TestFetchIntoApp(t *testing.T) {
 }
 
 func TestCommitDocsTreeUsesActorIdentity(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -493,6 +517,7 @@ func TestCommitDocsTreeUsesActorIdentity(t *testing.T) {
 }
 
 func TestCommitDocsTreeFallsBackToAnIdentityName(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -511,6 +536,7 @@ func TestCommitDocsTreeFallsBackToAnIdentityName(t *testing.T) {
 }
 
 func TestIdentityName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, email, want string
 	}{
@@ -529,6 +555,7 @@ func TestIdentityName(t *testing.T) {
 }
 
 func TestPushHeadPublishesAndUpdatesTracking(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -565,6 +592,7 @@ func TestPushHeadPublishesAndUpdatesTracking(t *testing.T) {
 // lease is enforced against the *server*, so a stale local tracking ref
 // cannot let a losing publisher through.
 func TestPushHeadLosesTheLease(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -601,6 +629,7 @@ func TestPushHeadLosesTheLease(t *testing.T) {
 // remote-tracking ref has already caught up with the winner, the losing
 // publisher must still be rejected.
 func TestPushHeadEnforcesTheLeaseAgainstAFreshTrackingRef(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -629,6 +658,7 @@ func TestPushHeadEnforcesTheLeaseAgainstAFreshTrackingRef(t *testing.T) {
 }
 
 func TestPushHeadFailsClosedOnUnreachableOrigin(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -658,6 +688,7 @@ func TestPushHeadFailsClosedOnUnreachableOrigin(t *testing.T) {
 }
 
 func TestIsRejectionClassifiesGitOutput(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		stderr string
@@ -678,6 +709,7 @@ func TestIsRejectionClassifiesGitOutput(t *testing.T) {
 }
 
 func TestFirstMeaningfulLine(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		stderr string
@@ -707,6 +739,7 @@ func TestFirstMeaningfulLine(t *testing.T) {
 }
 
 func TestLogReadsCanonicalHistoryNewestFirst(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -749,6 +782,7 @@ func TestLogReadsCanonicalHistoryNewestFirst(t *testing.T) {
 // a publication body is multi-line, so nothing line-oriented can delimit
 // one commit from the next.
 func TestLogPreservesWholeMessages(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	work := filepath.Join(t.TempDir(), "author")
 	if err := os.MkdirAll(work, 0755); err != nil {
@@ -775,6 +809,7 @@ func TestLogPreservesWholeMessages(t *testing.T) {
 }
 
 func TestLogBoundsAndFiltersByPath(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -821,6 +856,7 @@ func TestLogBoundsAndFiltersByPath(t *testing.T) {
 // vocabulary Head uses, rather than surfacing git's unknown-revision
 // failure to callers that have a correct answer for the state.
 func TestLogReportsAnEmptyBranch(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
 	if err := os.MkdirAll(origin, 0755); err != nil {
@@ -844,6 +880,7 @@ func TestLogReportsAnEmptyBranch(t *testing.T) {
 // is unreachable for the same reason: it would need NUL separators, and
 // `git commit` refuses "a NUL byte in commit log message".)
 func TestLogSurvivesAMessageCarryingADelimiter(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	work := filepath.Join(t.TempDir(), "author")
 	if err := os.MkdirAll(work, 0755); err != nil {
@@ -891,6 +928,7 @@ func TestLogSurvivesAMessageCarryingADelimiter(t *testing.T) {
 // empty field is data, so nothing may skip it and shift every later
 // commit's fields by one.
 func TestLogReadsACommitWithAnEmptyMessage(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	work := filepath.Join(t.TempDir(), "author")
 	if err := os.MkdirAll(work, 0755); err != nil {
@@ -928,6 +966,7 @@ func TestLogReadsACommitWithAnEmptyMessage(t *testing.T) {
 // "entries listed": the filter runs inside git rather than over an
 // already-bounded read.
 func TestLogNarrowsByMessageLiterals(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	work := filepath.Join(t.TempDir(), "author")
 	if err := os.MkdirAll(work, 0755); err != nil {
@@ -996,6 +1035,7 @@ func TestLogNarrowsByMessageLiterals(t *testing.T) {
 // command exists for: a candidate a user can hand `sync --rebase-onto`
 // must be a candidate they can inspect first.
 func TestResolveDocsCommitAcceptsWhatRebaseOntoAccepts(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -1023,6 +1063,7 @@ func TestResolveDocsCommitAcceptsWhatRebaseOntoAccepts(t *testing.T) {
 // unfetched candidate a state the user acts on rather than a git
 // failure.
 func TestResolveDocsCommitReportsAnUnknownRevision(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 
@@ -1038,6 +1079,7 @@ func TestResolveDocsCommitReportsAnUnknownRevision(t *testing.T) {
 // A tree OID resolves to a perfectly good object, and accepting one
 // would let `--rebase-onto` be handed a value it cannot use.
 func TestResolveDocsCommitRefusesATree(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -1055,6 +1097,7 @@ func TestResolveDocsCommitRefusesATree(t *testing.T) {
 // for: a path holding a space would lose its second half to field
 // splitting, and a nested path must arrive whole.
 func TestListTreeReportsEveryDocument(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{
 		"api.md":            text("api\n"),
 		"release notes.md":  text("notes\n"),
@@ -1107,6 +1150,7 @@ func TestListTreeReportsEveryDocument(t *testing.T) {
 // canonical commit that publishes nothing is a state rewrite recovery
 // can genuinely be looking at.
 func TestListTreeReportsAnEmptyCommit(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"a.md": text("a\n")})
 	work := filepath.Join(t.TempDir(), "emptier")
 	if err := os.MkdirAll(work, 0755); err != nil {
@@ -1132,6 +1176,7 @@ func TestListTreeReportsAnEmptyCommit(t *testing.T) {
 }
 
 func TestReadDocumentReturnsText(t *testing.T) {
+	t.Parallel()
 	const content = "line one\nline two\n"
 	origin := newOrigin(t, "main", map[string]entry{"guides/api.md": text(content)})
 	store := ensureStore(t, origin)
@@ -1161,6 +1206,7 @@ func TestReadDocumentReturnsText(t *testing.T) {
 // has not classified, so binary content is reported as such rather than
 // dumped.
 func TestReadDocumentClassifiesBinaryWithoutReturningIt(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"logo.bin": binary("payload")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()
@@ -1188,15 +1234,20 @@ func TestReadDocumentClassifiesBinaryWithoutReturningIt(t *testing.T) {
 // oversized ILLUSTRATION is binary, and only oversized TEXT is the
 // fail-closed refusal the cap was written for.
 func TestReadDocumentAppliesTheSizeCapAfterSniffing(t *testing.T) {
-	oversizedText := strings.Repeat("a", int(markers.MaxScanSize)+1)
-	oversizedBinary := make([]byte, markers.MaxScanSize+1)
+	t.Parallel()
+	oversizedText := strings.Repeat("a", int(routineMaxScanSize)+1)
+	oversizedBinary := make([]byte, routineMaxScanSize+1)
 	oversizedBinary[7] = 0
 
 	origin := newOrigin(t, "main", map[string]entry{
 		"huge.md":  text(oversizedText),
 		"huge.bin": {content: oversizedBinary},
 	})
-	store := ensureStore(t, origin)
+	base := ensureStore(t, origin)
+	store, err := OpenWithOptions(filepath.Dir(filepath.Dir(base.Dir())), origin, Options{MaxScanSize: routineMaxScanSize})
+	if err != nil {
+		t.Fatalf("OpenWithOptions: %v", err)
+	}
 	ctx := context.Background()
 
 	head, _, err := store.Head(ctx)
@@ -1228,6 +1279,7 @@ func TestReadDocumentAppliesTheSizeCapAfterSniffing(t *testing.T) {
 // TestReadDocumentReportsWhatTheCommitDoesNotPublish covers both ways a
 // path fails to name a document: absent, and naming a directory.
 func TestReadDocumentReportsWhatTheCommitDoesNotPublish(t *testing.T) {
+	t.Parallel()
 	origin := newOrigin(t, "main", map[string]entry{"guides/api.md": text("api\n")})
 	store := ensureStore(t, origin)
 	ctx := context.Background()

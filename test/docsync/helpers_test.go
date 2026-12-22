@@ -29,29 +29,58 @@ import (
 	"github.com/irootkernel/sanho/internal/domain/provenance"
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/canonical"
+	"github.com/irootkernel/sanho/internal/infra/fsx"
 	"github.com/irootkernel/sanho/internal/infra/gitx"
+	"github.com/irootkernel/sanho/internal/infra/testsupport"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 	"github.com/irootkernel/sanho/internal/usecase/docsync"
+)
+
+var (
+	emptyRepoTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		_, err := gitx.New(dir).Run(context.Background(), "init", "--quiet", "-b", "main")
+		return err
+	})
+	emptyBareOriginTemplate = testsupport.NewGoldenTemplate(func(dir string) error {
+		_, err := gitx.New(dir).Run(context.Background(), "init", "--bare", "--quiet", "-b", "main")
+		return err
+	})
 )
 
 // TestMain isolates the suite from the developer's git configuration:
 // sync depends on default git behavior (merge drivers, autocrlf, hooks,
 // signing), so a stray ~/.gitconfig must not change what it observes.
 func TestMain(m *testing.M) {
+	cfgDir, err := os.MkdirTemp("", "sanho-docsync-cfg-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create hermetic config dir: %v\n", err)
+		os.Exit(1)
+	}
+	cfgPath, err := testsupport.HermeticGitConfig(cfgDir)
+	if err != nil {
+		_ = os.RemoveAll(cfgDir)
+		fmt.Fprintf(os.Stderr, "write hermetic gitconfig: %v\n", err)
+		os.Exit(1)
+	}
 	for key, value := range map[string]string{
-		"GIT_CONFIG_GLOBAL":   os.DevNull,
-		"GIT_CONFIG_SYSTEM":   os.DevNull,
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_GLOBAL":   cfgPath,
 		"GIT_AUTHOR_NAME":     "Test Author",
 		"GIT_AUTHOR_EMAIL":    "author@example.test",
 		"GIT_COMMITTER_NAME":  "Test Committer",
 		"GIT_COMMITTER_EMAIL": "committer@example.test",
 	} {
 		if err := os.Setenv(key, value); err != nil {
+			_ = os.RemoveAll(cfgDir)
 			fmt.Fprintf(os.Stderr, "set %s: %v\n", key, err)
 			os.Exit(1)
 		}
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = emptyRepoTemplate.Cleanup()
+	_ = emptyBareOriginTemplate.Cleanup()
+	_ = os.RemoveAll(cfgDir)
+	os.Exit(code)
 }
 
 const docsDir = "docs"
@@ -184,7 +213,16 @@ func newFlowAt(t *testing.T, origin string, docsFiles map[string]string) *flow {
 	gitRun(t, appDir, "commit", "--quiet", "-m", "docs: seed workspace")
 
 	gitDir := filepath.Join(appDir, ".git")
-	store, err := canonical.Ensure(context.Background(), gitDir, origin)
+	testsupport.PreserveOnFailure(t, testsupport.FailureOptions{
+		WorkspaceDir: appDir,
+		GitDir:       gitDir,
+		Summary: func() string {
+			return fmt.Sprintf("origin: %s\n", origin)
+		},
+	})
+	store, err := canonical.EnsureWithOptions(context.Background(), gitDir, origin, canonical.Options{
+		Lock: fsx.LockOptions{Timeout: 500 * time.Millisecond, PollInterval: 10 * time.Millisecond},
+	})
 	if err != nil {
 		t.Fatalf("Ensure canonical clone: %v", err)
 	}
@@ -434,10 +472,7 @@ func gitLine(t *testing.T, dir string, args ...string) string {
 func newRepo(t *testing.T, name string) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), name)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatalf("create %s: %v", dir, err)
-	}
-	gitRun(t, dir, "init", "--quiet", "-b", "main")
+	emptyRepoTemplate.CopyTo(t, dir)
 	return dir
 }
 
@@ -447,10 +482,7 @@ func newEmptyOrigin(t *testing.T) string {
 	t.Helper()
 
 	origin := filepath.Join(t.TempDir(), "origin.git")
-	if err := os.MkdirAll(origin, 0755); err != nil {
-		t.Fatalf("create %s: %v", origin, err)
-	}
-	gitRun(t, origin, "init", "--bare", "--quiet", "-b", "main")
+	emptyBareOriginTemplate.CopyTo(t, origin)
 	return origin
 }
 
@@ -460,16 +492,10 @@ func newOrigin(t *testing.T, files map[string]string) string {
 
 	root := t.TempDir()
 	origin := filepath.Join(root, "origin.git")
-	if err := os.MkdirAll(origin, 0755); err != nil {
-		t.Fatalf("create %s: %v", origin, err)
-	}
-	gitRun(t, origin, "init", "--bare", "--quiet", "-b", "main")
+	emptyBareOriginTemplate.CopyTo(t, origin)
 
 	seed := filepath.Join(root, "seed")
-	if err := os.MkdirAll(seed, 0755); err != nil {
-		t.Fatalf("create %s: %v", seed, err)
-	}
-	gitRun(t, seed, "init", "--quiet", "-b", "main")
+	emptyRepoTemplate.CopyTo(t, seed)
 	replaceTree(t, seed, files)
 	gitRun(t, seed, "add", "-A", "--", ".")
 	gitRun(t, seed, "commit", "--quiet", "-m", "canonical: seed")

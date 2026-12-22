@@ -15,6 +15,7 @@ import (
 // sync with.
 
 func TestSyncAgainstEmptyCanonicalIsANoOp(t *testing.T) {
+	t.Parallel()
 	f := newEmptyCanonicalFlow(t, map[string]string{"a.md": "alpha\n"})
 
 	docsBefore := f.docsSnapshot(t)
@@ -50,6 +51,7 @@ func TestSyncAgainstEmptyCanonicalIsANoOp(t *testing.T) {
 }
 
 func TestPullAgainstEmptyCanonicalIsANoOp(t *testing.T) {
+	t.Parallel()
 	f := newEmptyCanonicalFlow(t, map[string]string{"a.md": "alpha\n"})
 
 	docsBefore := f.docsSnapshot(t)
@@ -73,6 +75,7 @@ func TestPullAgainstEmptyCanonicalIsANoOp(t *testing.T) {
 // repository that has none is a mistake, so it is reported rather than
 // silently treated as "nothing to do".
 func TestSyncRebaseOntoAgainstEmptyCanonicalIsRefused(t *testing.T) {
+	t.Parallel()
 	f := newEmptyCanonicalFlow(t, map[string]string{"a.md": "alpha\n"})
 
 	_, err := f.use.Run(context.Background(), docsync.Options{

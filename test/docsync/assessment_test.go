@@ -13,6 +13,7 @@ import (
 )
 
 func TestAssessmentWholeDocsMarkersPrecedeFilterAdmission(t *testing.T) {
+	t.Parallel()
 	f := newFlow(t, map[string]string{"a.md": "local\n"}, map[string]string{"a.md": "local\n"})
 	base := f.adoptCanonicalHeadAsBase(t)
 	tree, err := f.repo.HeadDocsTree(context.Background())

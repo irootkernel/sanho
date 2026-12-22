@@ -49,6 +49,7 @@ func gitRunSeam(t *testing.T, dir string, args ...string) {
 }
 
 func TestRepoWithExecutableAndMaxScanSizeSeam(t *testing.T) {
+	t.Parallel()
 	dir := initSeamRepo(t)
 	customBin := filepath.Join(t.TempDir(), "custom bin", "sanho")
 	if err := os.MkdirAll(filepath.Dir(customBin), 0755); err != nil {
@@ -124,6 +125,7 @@ func TestRepoWithExecutableAndMaxScanSizeSeam(t *testing.T) {
 }
 
 func TestNewInspectionForwardsGitxOptions(t *testing.T) {
+	t.Parallel()
 	dir := initSeamRepo(t)
 	if _, err := NewInspection(context.Background(), dir, "docs"); err != nil {
 		t.Fatalf("expected default NewInspection to succeed: %v", err)

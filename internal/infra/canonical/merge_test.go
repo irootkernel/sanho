@@ -15,6 +15,7 @@ import (
 // tree on one side — run against real git, with the exit-code and
 // conflict-path parsing asserted for each.
 func TestMergeTreeMatrix(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 	ctx := context.Background()
 
@@ -225,6 +226,7 @@ func TestMergeTreeMatrix(t *testing.T) {
 // TestMergeTreeSymlinkRoundTrip pins H1's regression: content moves as
 // git objects, so a symlink survives a merge as a symlink.
 func TestMergeTreeSymlinkRoundTrip(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 
 	base := factory.tree(t, map[string]entry{"a.md": text("a\n")})
@@ -263,6 +265,7 @@ func TestMergeTreeSymlinkRoundTrip(t *testing.T) {
 // TestMergeTreeFileModeChangePreserved asserts the executable bit set on
 // one side survives a content edit on the other.
 func TestMergeTreeFileModeChangePreserved(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 
 	base := factory.tree(t, map[string]entry{"run.sh": text("echo one\n")})
@@ -288,6 +291,7 @@ func TestMergeTreeFileModeChangePreserved(t *testing.T) {
 // TestMergeTreeConflictMarkerLabels pins audit L1: markers name the
 // sanho refs, never OIDs or temp paths.
 func TestMergeTreeConflictMarkerLabels(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 
 	base := factory.tree(t, map[string]entry{"a.md": hunkFile("A", "B", "C")})
@@ -314,6 +318,7 @@ func TestMergeTreeConflictMarkerLabels(t *testing.T) {
 // TestMergeTreeCleansUpTempRefs asserts the fixed-name refs do not
 // outlive the merge; a leftover would silently seed the next one.
 func TestMergeTreeCleansUpTempRefs(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 	ctx := context.Background()
 
@@ -337,6 +342,7 @@ func TestMergeTreeCleansUpTempRefs(t *testing.T) {
 // pinned: the same three trees must produce the same result tree OID on
 // every run, so a re-merge after a lost CAS race is comparable.
 func TestMergeTreeIsDeterministic(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 	ctx := context.Background()
 
@@ -382,6 +388,7 @@ func TestMergeTreeIsDeterministic(t *testing.T) {
 // never written. Git resolves the empty tree natively in any repository,
 // and this pins that both commit-tree and merge-tree agree.
 func TestMergeTreeAcceptsTheUnwrittenEmptyTree(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 	ctx := context.Background()
 
@@ -417,6 +424,7 @@ func TestMergeTreeAcceptsTheUnwrittenEmptyTree(t *testing.T) {
 // TestMergeTreeRejectsMissingTree asserts a bad input surfaces as an
 // error, not as a silently "clean" merge.
 func TestMergeTreeRejectsMissingTree(t *testing.T) {
+	t.Parallel()
 	factory := newTreeFactory(t)
 	base := factory.tree(t, map[string]entry{"a.md": text("a\n")})
 
@@ -430,6 +438,7 @@ func TestMergeTreeRejectsMissingTree(t *testing.T) {
 // informational-message fallback that no ordinary conflict class
 // exercises.
 func TestParseMergeTree(t *testing.T) {
+	t.Parallel()
 	const tree = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 	nul := func(fields ...string) []byte {

@@ -11,6 +11,7 @@ import (
 
 // Scenario 1 — init on a seeded canonical.
 func TestInitFreshOnSeededCanonical(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 
 	out := w.initWorkspace()
@@ -67,6 +68,7 @@ func TestInitFreshOnSeededCanonical(t *testing.T) {
 }
 
 func TestInitRefusesCustomHooksPathBeforeMutation(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	custom := w.appPath(".githooks")
 	mkdirAll(t, custom)
@@ -97,6 +99,7 @@ func TestInitRefusesCustomHooksPathBeforeMutation(t *testing.T) {
 }
 
 func TestInitManagesRepositoryLocalCustomHooksWithExplicitOptIn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	custom := w.appPath(".githooks")
 	mkdirAll(t, custom)
@@ -153,6 +156,7 @@ func TestInitManagesRepositoryLocalCustomHooksWithExplicitOptIn(t *testing.T) {
 }
 
 func TestDoctorRefusesToRepairManagedHooksAfterCorePathChanges(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	custom := w.appPath(".githooks")
 	mkdirAll(t, custom)
@@ -177,6 +181,7 @@ func TestDoctorRefusesToRepairManagedHooksAfterCorePathChanges(t *testing.T) {
 }
 
 func TestDoctorDoesNotRepairCustomHooksPath(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	custom := w.appPath(".githooks")
@@ -199,6 +204,7 @@ func TestDoctorDoesNotRepairCustomHooksPath(t *testing.T) {
 }
 
 func TestStatusAndDoctorExposePublicationMissedDuringHookOutage(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	canonicalBefore := w.canonicalHead()
@@ -259,6 +265,7 @@ func TestStatusAndDoctorExposePublicationMissedDuringHookOutage(t *testing.T) {
 // Scenario 2 — init on an empty canonical, then the first push
 // bootstraps it (the publication contract bootstrap).
 func TestInitOnEmptyCanonicalThenFirstPushPublishes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, nil)
 
 	out := w.initWorkspace()
@@ -297,6 +304,7 @@ func TestInitOnEmptyCanonicalThenFirstPushPublishes(t *testing.T) {
 // succeeds while canonical is unreachable. The audit's Critical C1 was
 // exactly this failing.
 func TestCommitSucceedsWhileCanonicalIsUnreachable(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -329,6 +337,7 @@ func TestCommitSucceedsWhileCanonicalIsUnreachable(t *testing.T) {
 
 // Scenario 4 — commit-msg stamps the trailer pair (the provenance contract).
 func TestDocsCommitIsStampedWithProvenanceTrailers(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	head := w.canonicalHead()
@@ -348,6 +357,7 @@ func TestDocsCommitIsStampedWithProvenanceTrailers(t *testing.T) {
 // Scenario 5 — an out-of-band canonical advance shows up as a pre-commit
 // warning and in status (the commit-hook contract).
 func TestOutOfBandAdvanceWarnsOnCommitAndShowsInStatus(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -375,6 +385,7 @@ func TestOutOfBandAdvanceWarnsOnCommitAndShowsInStatus(t *testing.T) {
 
 // Scenario 6 — a clean sync creates the user-authored sync commit.
 func TestCleanSyncCreatesTheSyncCommit(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -400,6 +411,7 @@ func TestCleanSyncCreatesTheSyncCommit(t *testing.T) {
 
 // Scenario 7 — push publishes, with the publication contract canonical subject format.
 func TestPushPublishesWithTheCanonicalSubjectFormat(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -431,6 +443,7 @@ func TestPushPublishesWithTheCanonicalSubjectFormat(t *testing.T) {
 // the guidance-closure path in miniature: every command the tool names
 // actually works in the state it was named.
 func TestConflictRouteFromPushRejectionToSuccessfulPush(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "line one\nline two\n"})
 	w.initAndAdoptDocs()
 
@@ -512,6 +525,7 @@ func TestConflictRouteFromPushRejectionToSuccessfulPush(t *testing.T) {
 // Scenario 9 — `clean --dry-run` is byte-for-byte a no-op (audit M4),
 // and the real run removes everything.
 func TestCleanDryRunChangesNothingThenCleanRemovesEverything(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -571,6 +585,7 @@ func TestCleanDryRunChangesNothingThenCleanRemovesEverything(t *testing.T) {
 }
 
 func TestCleanRetainsSharedResourcesUntilLastManagedWorktree(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -623,6 +638,7 @@ func TestCleanRetainsSharedResourcesUntilLastManagedWorktree(t *testing.T) {
 }
 
 func TestCleanDoesNotRetainSharedResourcesForPrunableWorktree(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -648,6 +664,7 @@ func TestCleanDoesNotRetainSharedResourcesForPrunableWorktree(t *testing.T) {
 }
 
 func TestCleanFromBorrowingLinkedWorktreeKeepsMainRegistration(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -674,6 +691,7 @@ func TestCleanFromBorrowingLinkedWorktreeKeepsMainRegistration(t *testing.T) {
 // commit that stages conflict markers is blocked whether or not sanho
 // put them there.
 func TestStagedConflictMarkersBlockACommit(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -696,6 +714,7 @@ func TestStagedConflictMarkersBlockACommit(t *testing.T) {
 }
 
 func TestCompleteConflictMarkerTrioAfterLongLineBlocksACommit(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -715,6 +734,7 @@ func TestCompleteConflictMarkerTrioAfterLongLineBlocksACommit(t *testing.T) {
 // `sanho sync --abort` restores the pre-sync state and cannot fail once
 // a sync note exists (the synchronization contract).
 func TestSyncAbortRestoresThePreSyncState(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "line one\nline two\n"})
 	w.initAndAdoptDocs()
 
@@ -742,6 +762,7 @@ func TestSyncAbortRestoresThePreSyncState(t *testing.T) {
 // `sanho doctor` reports and `--fix` re-derives a lost base from the
 // trailers already in history (the hook contract, audit H4).
 func TestDoctorFixReDerivesTheBase(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local edit", map[string]string{"api.md": "local edit\n"})
@@ -762,6 +783,7 @@ func TestDoctorFixReDerivesTheBase(t *testing.T) {
 // `sanho pull` fast-forwards docs and refuses when there are local edits
 // it would overwrite (the synchronization contract).
 func TestPullFastForwardsAndRefusesOnLocalEdits(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -798,6 +820,7 @@ func TestPullFastForwardsAndRefusesOnLocalEdits(t *testing.T) {
 // preview says the push would be rejected, which must still exit 0
 // because a verdict is an answer.
 func TestPreviewPredictsWhatThePushThenDoes(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 
@@ -855,6 +878,7 @@ func TestPreviewPredictsWhatThePushThenDoes(t *testing.T) {
 // make the command safe to run at any time, and the two arguments it
 // refuses.
 func TestPreviewIsReadOnlyAndSurvivesItsRefusals(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t, map[string]string{"api.md": "canonical api\n"})
 	w.initAndAdoptDocs()
 	w.commitDocs("docs: local update", map[string]string{"api.md": "local api\n"})
@@ -958,6 +982,7 @@ type previewDocument struct {
 // exactly what canonical head publishes, so the branch has proved what
 // the fast-forward needs.
 func TestIdenticalTreeRewriteStillPublishes(t *testing.T) {
+	t.Parallel()
 	docs := map[string]string{"api.md": "canonical api\n"}
 	w := newWorld(t, docs)
 	w.initAndAdoptDocs()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestOptionsDefaultsAndSeams(t *testing.T) {
+	t.Parallel()
 	if (Options{}).scanSizeLimit() != markers.MaxScanSize {
 		t.Fatalf("default scanSizeLimit = %d, want %d", (Options{}).scanSizeLimit(), markers.MaxScanSize)
 	}

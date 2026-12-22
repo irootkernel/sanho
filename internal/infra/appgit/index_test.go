@@ -17,6 +17,7 @@ import (
 // Everything here runs against a real git index; nothing is faked.
 
 func TestIndexDocsTreeMatchesHeadWhenNothingIsStaged(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -35,6 +36,7 @@ func TestIndexDocsTreeMatchesHeadWhenNothingIsStaged(t *testing.T) {
 }
 
 func TestIndexDocsTreeSeesStagedChangesAndLeavesTheIndexAlone(t *testing.T) {
+	t.Parallel()
 	dir, head := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -65,6 +67,7 @@ func TestIndexDocsTreeSeesStagedChangesAndLeavesTheIndexAlone(t *testing.T) {
 }
 
 func TestIndexDocsTreeWithoutDocsDirIsTheEmptyTree(t *testing.T) {
+	t.Parallel()
 	dir := newRepo(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -86,6 +89,7 @@ func TestIndexDocsTreeWithoutDocsDirIsTheEmptyTree(t *testing.T) {
 }
 
 func TestIndexDocsTreeReportsAnUnmergedIndexDistinguishably(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -101,6 +105,7 @@ func TestIndexDocsTreeReportsAnUnmergedIndexDistinguishably(t *testing.T) {
 }
 
 func TestScanStagedDocsForMarkersFindsStagedConflictMarkers(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -119,6 +124,7 @@ func TestScanStagedDocsForMarkersFindsStagedConflictMarkers(t *testing.T) {
 }
 
 func TestScanStagedDocsForMarkersIgnoresUnstagedWorktreeMarkers(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -137,6 +143,7 @@ func TestScanStagedDocsForMarkersIgnoresUnstagedWorktreeMarkers(t *testing.T) {
 }
 
 func TestScanStagedDocsForMarkersSkipsBinaryAndOversizedRules(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
@@ -157,12 +164,13 @@ func TestScanStagedDocsForMarkersSkipsBinaryAndOversizedRules(t *testing.T) {
 }
 
 func TestScanStagedDocsForMarkersErrorsOnOversizedBlob(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
-	repo := newRepoHandle(t, dir)
+	repo := newRepoHandle(t, dir).WithMaxScanSize(routineMaxScanSize)
 	ctx := context.Background()
 
 	// Over the cap must be an ERROR naming the file, never a silent pass.
-	oversized := strings.Repeat("a", int(markers.MaxScanSize)+1)
+	oversized := strings.Repeat("a", int(routineMaxScanSize)+1)
 	writeFile(t, dir, "docs/big.md", []byte(oversized))
 	gitRun(t, dir, "add", "-A", "--", "docs")
 
@@ -176,6 +184,7 @@ func TestScanStagedDocsForMarkersErrorsOnOversizedBlob(t *testing.T) {
 }
 
 func TestScanStagedDocsForMarkersSkipsUnmergedStages(t *testing.T) {
+	t.Parallel()
 	dir, _ := newRepoWithDocs(t)
 	repo := newRepoHandle(t, dir)
 	ctx := context.Background()
