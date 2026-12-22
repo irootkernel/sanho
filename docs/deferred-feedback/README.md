@@ -70,9 +70,12 @@ work.
   rerun passed without changing assertions or runtime behavior. Current
   acceptance has passing evidence; intermittent cleanup remains independent
   test-infrastructure work.
-- **Re-entry:** If cleanup fails again, capture Git child-process tracing in
-  disposable fixtures and identify the writer before changing process lifetime
-  or fixture cleanup. Do not hide a functional failure with cleanup retries.
+- **Re-entry:** Adopted as planned work under
+  [EPIC-005](../roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
+  (`TASK-017` and `TASK-021`), which disables detached background `git gc` /
+  `maintenance` in hermetic test fixtures and preserves failure-only forensics
+  without masking functional failures. Keep this entry until `TASK-022`
+  verifies delivery and removes it.
 
 ## Changed inspection process coverage
 
@@ -85,10 +88,13 @@ work.
 - **Reason for deferral:** The current CLI renders every inspection state
   through the same path. Existing mutation tests satisfy the accepted
   freshness contract; process coverage is additional regression protection.
-- **Re-entry:** When inspection output or error handling changes, add a
-  deterministic Git gate that lets a fixture change HEAD or the sync note
-  during inspection. Assert exit status 0, `changed`, invalidated checks,
-  null recovery, and no protected-state writes beyond the fixture's mutation.
+- **Re-entry:** Adopted as planned work under
+  [EPIC-005](../roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
+  (`TASK-021`), which adds a deterministic Git-wrapper barrier E2E test
+  mutating `HEAD` or `sync.json` during `sanho sync --inspect --json` and
+  asserting exit status 0, `changed`, invalidated checks, null recovery, and
+  zero unintended writes. Keep this entry until `TASK-022` verifies delivery
+  and removes it.
 
 ## Version and build guidance drift
 

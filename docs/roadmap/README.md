@@ -32,6 +32,7 @@ Epic.
 | EPIC-002 | [Integrate Sanho with the Aquarium development channel](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Completed |
 | EPIC-003 | [Structured diagnostics and sync inspection](#epic-003-structured-diagnostics-and-sync-inspection) | Completed |
 | EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | Completed |
+| EPIC-005 | [Test suite architecture and testability seam overhaul](#epic-005-test-suite-architecture-and-testability-seam-overhaul) | Planned |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -194,6 +195,69 @@ metadata and unit guard/renderer coverage. Gul owns downstream consumer
 adoption and polling activation against `observation_reads_hardened: true`.
 No release, host installation, push, or real-remote operation is part of
 this closeout.
+
+## EPIC-005: Test suite architecture and testability seam overhaul
+
+- Status: Planned
+- Objective: Realign Sanho's automated verification into a non-overlapping,
+  deterministic pyramid split across routine development (`make test`:
+  `test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) and closeout/release
+  verification (`make test-deploy`: `test-deploy-unit` -> `test-deploy-int` ->
+  `test-deploy-e2e`), enforcing network-free `unit` and `int` layers, narrow
+  internal testability seams, default failure-artifact preservation, and zero
+  prose-matching tests while keeping every public CLI, JSON, Git, and
+  persistence contract unchanged.
+- Detailed SOT:
+  [Implementation dossier](../todo/EPIC-005-test-pyramid-and-seams.md)
+- Dependencies: Existing CLI commands, guidance catalog, architecture checks,
+  Git/filesystem adapters, and `.gaori/tester.yaml`. No new external runtime
+  dependency or persistent schema change.
+- Scope: Marker-delimited inline CI checkout testing (`# ci-checkout:begin` /
+  `# ci-checkout:end`), UTF-8-safe structural `docs-check`, and `go/ast`
+  architecture checks; stdlib-only failure-forensics and `TestMain`-lifetime
+  pre-`init` golden-template support (`internal/infra/testsupport`); narrow
+  internal seams (`cli.RunWithEnv`, localized `verbose`, lazy `cli.Catalog()`,
+  shared `Env`-applying CLI constructors across all `gitx`/`appgit`/`canonical`
+  call sites, `fsx.WithFlockOptions`, `gitx.WithBaseEnv`,
+  `appgit.Repo.WithExecutable` / `WithMaxScanSize`, and `canonical.Options`);
+  1:1 conversion of prose/help/source string-matching tests to behavioral and
+  structural checks; unconditional `NO_NETWORK_ENV` (`file:ext`) across `unit`
+  and `int`; disjoint routine (`-skip '^TestDeploy'`) vs. closeout/release
+  (`-run '^TestDeploy'`) execution with in-process `-race` CLI integration
+  (`TestMain` hook and `PATH`-shim re-exec), process-level `sync --inspect`
+  `"state": "changed"` barrier coverage in `test-e2e`, flaky-free E2E
+  environment isolation, and `.gaori/tester.yaml` / JavaScript-Action-free CI /
+  canonical release-gate documentation alignment. Zero quantitative latency
+  assertions or percentage-speedup gates; CLI lifecycle extraction to
+  `internal/usecase` and unrelated deferred feedback items remain out of scope.
+- Execution order: TASK-017, TASK-018, TASK-019, TASK-020, TASK-021, then
+  TASK-022.
+
+| Task | Title | Status | Dependencies |
+|---|---|---|---|
+| TASK-017 | Toolchain, static checks, and stdlib-only failure-forensics harness foundation | Planned | None |
+| TASK-018 | Open narrow internal testability seams across CLI and infrastructure adapters | Planned | TASK-017 |
+| TASK-019 | Eliminate prose/help/source string-matching tests and partition `test-unit` vs. `test-deploy-unit` | Planned | TASK-018 |
+| TASK-020 | Realign integration tier (`test-int` vs. `test-deploy-int`) with in-process CLI composition and network-free golden Git fixtures | Planned | TASK-019 |
+| TASK-021 | Streamline E2E suites (`test-e2e` vs. `test-deploy-e2e`) for flaky-free process isolation and cadence separation | Planned | TASK-020 |
+| TASK-022 | Align Gaori, CI triggers, and canonical release/validation documentation, and run full Epic verification | Planned | TASK-021 |
+
+Each Task updates its own tier's `Makefile` targets as needed so `make test`
+stays green at every Task boundary without modifying public CLI, JSON, Git, or
+persistence contracts. `TASK-017` establishes UTF-8-safe documentation checks,
+`go/ast` architecture checks, and stdlib-only failure artifact preservation;
+`TASK-018` opens zero-value-compatible internal seams; `TASK-019` through
+`TASK-021` realign the `unit`, `int`, and `e2e` tiers across routine and deploy
+cadences while resolving the adopted fixture-cleanup and inspection-change
+items; and `TASK-022` aligns `.gaori/tester.yaml`, CI tag/`workflow_dispatch`
+triggers, and canonical release-gate documentation (`AGENTS.md`, `README.md`,
+and `docs/`).
+
+The dossier's TSO-01 through TSO-14 requirements and S01 through S15 scenario
+matrix define acceptance evidence. Completing the member Tasks does not
+automatically complete the Epic; explicit Master acceptance and dossier
+closeout remain required. This registration authorizes planning, not
+implementation, publication, release, or installation.
 
 ## Standalone tasks
 

@@ -2,7 +2,10 @@
 
 This checklist covers boundaries that the automatic suite cannot reproduce
 faithfully. Run it only with a release candidate that already passed
-`gaori --json run all` or the equivalent `make test`.
+`gaori --json run all` or the equivalent `make test` (and, once
+[EPIC-005](roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
+delivers the planned closeout gate, `gaori --json run deploy` /
+`make test-deploy` as well).
 
 After a successful verdict, an agent may carry this evidence across a
 patch-only release-metadata finalization only under the reduced revalidation

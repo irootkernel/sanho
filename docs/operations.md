@@ -393,5 +393,18 @@ make test
 SANHO_SCALE=1 make test-scale
 ```
 
+### Closeout and release gate (planned)
+
+[EPIC-005](roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
+(`TASK-021` and `TASK-022`) separates routine `make test` (`test-prepare` ->
+`test-unit` -> `test-int` -> `test-e2e`, with unconditional external-network
+blocking on `unit` and `int`) from a disjoint closeout and release gate,
+`make test-deploy` (`test-deploy-unit` -> `test-deploy-int` ->
+`test-deploy-e2e`), which absorbs exhaustive guidance closure, multi-iteration
+concurrency stress, installation builds, and `test/scale` while keeping
+`SANHO_SCALE=1 make test-scale` as a focused alias. Until `TASK-021` introduces
+`make test-deploy` (and `TASK-022` promotes the updated release gate), continue
+using `make test` and `SANHO_SCALE=1 make test-scale`.
+
 Real hosting, SSH, filesystem, and installed-binary boundaries are checked with
 the [hands-on checklist](hands-on-testing.md) after the automatic suite passes.
