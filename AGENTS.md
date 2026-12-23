@@ -122,7 +122,8 @@ improve a small change.
 
 - Add unit tests near new code; move cross-adapter flow cases to `test/docsync` and in-process CLI integration behavior (`cli.RunWithEnv`) to `test/cli/integration`.
 - Do not mock below the git boundary. Merge, publication, base re-derivation, and marker-detection logic are tested against real `git` in temporary repositories.
-- `test-int` runs `test/cli/integration` in-process without `bin/sanho`. Point `SANHO_CLI_BINARY` at a fresh build for the process-level suites (`test/cli/e2e`, `test/install`, and `test/scale`); `make test-e2e`, `make test-deploy-e2e`, and `make test-scale` do this. Use an isolated `SANHO_HOME` in anything that touches the registry. Failing fixture runs preserve redacted diagnostics under `tmp/test-failures/`; passing runs leave none.
+- `test-int` runs `test/cli/integration` in-process without `bin/sanho`. Point `SANHO_CLI_BINARY` at a fresh build for the process-level suites (`test/cli/e2e`, `test/install`, and `test/scale`); `make test-e2e`, `make test-deploy-e2e`, and `make test-scale` do this. Use an isolated `SANHO_HOME` in anything that touches the registry. Failing fixture runs preserve redacted diagnostics under `tmp/test-failures/` (override with `SANHO_TEST_ARTIFACTS_DIR`); passing runs leave none.
+- Never add quantitative latency assertions (`elapsed < N`, `elapsed >= N`, `p95`/`p50`) or percentage-speedup thresholds as test assertions or acceptance gates; treat durations only as passive observations.
 - Keep failing tests that capture expected behavior when fixing regressions; aim for coverage on new branches.
 
 ### Commit Messages

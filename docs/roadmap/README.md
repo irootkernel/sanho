@@ -32,7 +32,7 @@ Epic.
 | EPIC-002 | [Integrate Sanho with the Aquarium development channel](#epic-002-integrate-sanho-with-the-aquarium-development-channel) | Completed |
 | EPIC-003 | [Structured diagnostics and sync inspection](#epic-003-structured-diagnostics-and-sync-inspection) | Completed |
 | EPIC-004 | [Aquarium cockpit observation](#epic-004-aquarium-cockpit-observation) | Completed |
-| EPIC-005 | [Test suite architecture and testability seam overhaul](#epic-005-test-suite-architecture-and-testability-seam-overhaul) | Planned |
+| EPIC-005 | [Test suite architecture and testability seam overhaul](#epic-005-test-suite-architecture-and-testability-seam-overhaul) | Completed |
 
 ## EPIC-001: Sanho skill modernization for GPT-6 Astra
 
@@ -198,7 +198,7 @@ this closeout.
 
 ## EPIC-005: Test suite architecture and testability seam overhaul
 
-- Status: Planned
+- Status: Completed
 - Objective: Realign Sanho's automated verification into a non-overlapping,
   deterministic pyramid split across routine development (`make test`:
   `test-prepare` -> `test-unit` -> `test-int` -> `test-e2e`) and closeout/release
@@ -207,8 +207,17 @@ this closeout.
   internal testability seams, default failure-artifact preservation, and zero
   prose-matching tests while keeping every public CLI, JSON, Git, and
   persistence contract unchanged.
-- Detailed SOT:
-  [Implementation dossier](../todo/EPIC-005-test-pyramid-and-seams.md)
+- Canonical Outcomes: [Makefile](../../Makefile),
+  [Gaori config](../../.gaori/tester.yaml),
+  [CI workflow](../../.github/workflows/test.yml),
+  [documentation check](../../scripts/docs-check.py),
+  [testsupport package](../../internal/infra/testsupport/),
+  [repository guidance](../../AGENTS.md),
+  [README validation](../../README.md#validation),
+  [architecture](../architecture.md),
+  [operations](../operations.md),
+  [hands-on testing](../hands-on-testing.md),
+  [deferred feedback](../deferred-feedback/README.md)
 - Dependencies: Existing CLI commands, guidance catalog, architecture checks,
   Git/filesystem adapters, and `.gaori/tester.yaml`. No new external runtime
   dependency or persistent schema change.
@@ -253,11 +262,31 @@ items; and `TASK-022` aligns `.gaori/tester.yaml`, CI tag/`workflow_dispatch`
 triggers, and canonical release-gate documentation (`AGENTS.md`, `README.md`,
 and `docs/`).
 
-The dossier's TSO-01 through TSO-14 requirements and S01 through S15 scenario
-matrix define acceptance evidence. Completing the member Tasks does not
-automatically complete the Epic; explicit Master acceptance and dossier
-closeout remain required. This registration authorizes planning, not
-implementation, publication, release, or installation.
+The six Tasks delivered marker-delimited inline CI checkout extraction,
+UTF-8-safe link/anchor `docs-check.py` with unit tests, `go/ast` architecture
+guards in unified `CHECK_PACKAGES`, stdlib-only `internal/infra/testsupport`,
+zero-value-compatible internal testability seams across CLI and infrastructure
+adapters, partitioned zero-subprocess network-free `UNIT_PACKAGES` and
+in-process `-race` `INT_PACKAGES` with `TestMain` re-exec, disjoint routine
+(`-skip '^TestDeploy'`) vs. closeout/release (`-run '^TestDeploy'`) cadences
+including process-level `sync --inspect --json` `"state": "changed"` barrier
+coverage, aligned `.gaori/tester.yaml` (9 commands) and JavaScript-Action-free
+`.github/workflows/test.yml` (`v*` tag / `workflow_dispatch` triggers and
+shell-only `if: failure()` summary output), and reconciled canonical
+release-gate documentation (retiring the two adopted deferred-feedback items
+while preserving the five remaining items verbatim).
+
+All nine Gaori commands (`prepare`, `unit`, `integration`, `e2e`,
+`deploy-unit`, `deploy-int`, `deploy-e2e`, `all`, `deploy`) passed with zero
+failures, zero skips, and zero overlap across 682 unique top-level tests parsed
+from the raw Go test logs. Whole-Epic independent evaluation and technical
+review accepted all TSO-01 through TSO-14 requirements with zero blocking
+findings. Master explicitly accepted Epic closeout with non-blocking Low
+follow-up observations left as-is, with durable no-latency-gate and
+`SANHO_TEST_ARTIFACTS_DIR` rules promoted to `AGENTS.md`, and with hosted
+GitHub Actions execution (`v*` tag, `workflow_dispatch`, `if: failure()`
+summary output) remaining `runtime unverified`. No release, host installation,
+push, or real-remote operation is part of this closeout.
 
 ## Standalone tasks
 

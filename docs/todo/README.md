@@ -13,13 +13,7 @@ Task identity until it is explicitly adopted into the canonical roadmap.
 
 ## Adopted dossiers
 
-- [EPIC-005: Test suite architecture and testability seam overhaul](EPIC-005-test-pyramid-and-seams.md)
-  defines the approved four-tier pyramid (`prepare`, `unit`, `int`, `e2e`),
-  routine `make test` vs. closeout/release `make test-deploy` partition,
-  network-free `unit` and `int` rules, internal testability seams, prose-test
-  conversions, and sequential Task gates. Consult the
-  [roadmap](../roadmap/README.md#epic-005-test-suite-architecture-and-testability-seam-overhaul)
-  for its lifecycle status.
+No active dossiers are currently registered.
 
 When a candidate is adopted with Tasks, retain its file here as the Epic's
 temporary dossier, identify the Epic in the dossier, register it in this
