@@ -6,7 +6,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -108,11 +107,11 @@ func (f syncFlags) mode() (abort, proceed bool, err error) {
 	case f.inspect && (f.abort || f.proceed || f.rebaseSupplied || f.rebaseOnto != ""):
 		return false, false, fmt.Errorf("%w: --inspect cannot be combined with --abort, --continue, or --rebase-onto", errInvalidArguments)
 	case f.abort && f.proceed:
-		return false, false, errors.New("--abort and --continue cannot be combined")
-	case f.abort && f.rebaseOnto != "":
-		return false, false, errors.New("--abort and --rebase-onto cannot be combined")
-	case f.proceed && f.rebaseOnto != "":
-		return false, false, errors.New("--continue and --rebase-onto cannot be combined")
+		return false, false, newInvalidArgumentsError("--abort and --continue cannot be combined")
+	case f.abort && (f.rebaseSupplied || f.rebaseOnto != ""):
+		return false, false, newInvalidArgumentsError("--abort and --rebase-onto cannot be combined")
+	case f.proceed && (f.rebaseSupplied || f.rebaseOnto != ""):
+		return false, false, newInvalidArgumentsError("--continue and --rebase-onto cannot be combined")
 	}
 	return f.abort, f.proceed, nil
 }

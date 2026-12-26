@@ -59,8 +59,10 @@ Continue always reassesses current state. Reconcile already completed steps
 before any authorized mutation, including a resolution commit.
 
 `inspection_unavailable` exits 1 with an error envelope and no readiness
-verdict. `external_filter_configured` conservatively covers any effective
-non-empty clean/process command, including unused drivers and global settings.
+verdict. `external_filter_configured` applies when an effective non-empty
+clean/process command matches an indexed or untracked non-ignored path under
+the configured docs directory; unrelated drivers outside docs (such as global
+`git-lfs` not bound to docs) are neutralized for the read.
 `execution_policy_unavailable` means the required reader controls could not be
 established or their admission changed. Earlier no-note, corrupt-note, or
 marker diagnoses can still finish before a filter-capable read is needed.

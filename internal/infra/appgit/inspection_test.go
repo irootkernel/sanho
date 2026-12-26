@@ -407,43 +407,123 @@ func TestInspectionFilterProcessHelper(t *testing.T) {
 }
 
 func TestInspectionConfigurationAdmission(t *testing.T) {
-	for _, scope := range []string{"local-unused", "global", "includeIf", "worktree", "environment"} {
-		t.Run(scope, func(t *testing.T) {
-			dir, _ := newRepoWithDocs(t)
-			switch scope {
-			case "local-unused":
-				gitRun(t, dir, "config", "filter.unused.clean", "must-not-run")
-			case "global":
-				config := filepath.Join(t.TempDir(), "global")
-				if err := os.WriteFile(config, []byte("[filter \"unused\"]\nclean = must-not-run\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("GIT_CONFIG_GLOBAL", config)
-			case "includeIf":
-				config := filepath.Join(t.TempDir(), "included")
-				if err := os.WriteFile(config, []byte("[filter \"unused\"]\nprocess = must-not-run\n"), 0600); err != nil {
-					t.Fatal(err)
-				}
-				gitDir, err := filepath.EvalSymlinks(filepath.Join(dir, ".git"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				gitRun(t, dir, "config", "includeIf.gitdir:"+gitDir+".path", config)
-			case "worktree":
-				gitRun(t, dir, "config", "extensions.worktreeConfig", "true")
-				gitRun(t, dir, "config", "--worktree", "filter.unused.clean", "must-not-run")
-			case "environment":
-				t.Setenv("GIT_CONFIG_COUNT", "1")
-				t.Setenv("GIT_CONFIG_KEY_0", "filter.unused.process")
-				t.Setenv("GIT_CONFIG_VALUE_0", "must-not-run")
+	configureScope := func(t *testing.T, dir, scope, driver, field, value string) {
+		t.Helper()
+		key := "filter." + driver + "." + field
+		switch scope {
+		case "local":
+			gitRun(t, dir, "config", key, value)
+		case "global":
+			config := filepath.Join(t.TempDir(), "global")
+			body := fmt.Sprintf("[filter %q]\n%s = %s\n", driver, field, value)
+			if driver == "lfs" {
+				body = fmt.Sprintf("[filter \"lfs\"]\nclean = %s\nprocess = %s\nrequired = true\n", value, value)
 			}
-			if _, err := inspectionRepo(t, dir).DocsClean(context.Background()); !errors.Is(err, appgit.ErrExternalFilterConfigured) {
-				t.Fatalf("%s=%v", scope, err)
+			if err := os.WriteFile(config, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("GIT_CONFIG_GLOBAL", config)
+		case "includeIf":
+			config := filepath.Join(t.TempDir(), "included")
+			if err := os.WriteFile(config, []byte(fmt.Sprintf("[filter %q]\n%s = %s\n", driver, field, value)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			gitDir, err := filepath.EvalSymlinks(filepath.Join(dir, ".git"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			gitRun(t, dir, "config", "includeIf.gitdir:"+gitDir+".path", config)
+		case "worktree":
+			gitRun(t, dir, "config", "extensions.worktreeConfig", "true")
+			gitRun(t, dir, "config", "--worktree", key, value)
+		case "environment":
+			t.Setenv("GIT_CONFIG_COUNT", "1")
+			t.Setenv("GIT_CONFIG_KEY_0", key)
+			t.Setenv("GIT_CONFIG_VALUE_0", value)
+		default:
+			t.Fatalf("unknown scope %q", scope)
+		}
+	}
+	for _, tc := range []struct {
+		scope, driver, field string
+	}{
+		{"local", "probe", "clean"},
+		{"global", "lfs", "process"},
+		{"includeIf", "probe", "process"},
+		{"worktree", "probe", "clean"},
+		{"environment", "probe", "process"},
+	} {
+		t.Run(tc.scope+"/docs-applicable", func(t *testing.T) {
+			dir, _ := newRepoWithDocs(t)
+			writeFile(t, dir, ".gitattributes", []byte("docs/** filter="+tc.driver+"\n"))
+			commitAll(t, dir, "bind filter to docs")
+			sentinel := filepath.Join(t.TempDir(), "executed")
+			cmd := "printf x >> " + shellQuote(sentinel) + "; cat"
+			configureScope(t, dir, tc.scope, tc.driver, tc.field, cmd)
+			r := inspectionRepo(t, dir)
+			if _, err := r.DocsClean(context.Background()); !errors.Is(err, appgit.ErrExternalFilterConfigured) {
+				t.Fatalf("%s DocsClean=%v, want ErrExternalFilterConfigured", tc.scope, err)
+			}
+			if _, err := r.WorktreeDocsTree(context.Background()); !errors.Is(err, appgit.ErrExternalFilterConfigured) {
+				t.Fatalf("%s WorktreeDocsTree=%v, want ErrExternalFilterConfigured", tc.scope, err)
+			}
+			if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+				t.Fatalf("%s executed docs filter", tc.scope)
+			}
+		})
+		t.Run(tc.scope+"/outside-docs", func(t *testing.T) {
+			dir, _ := newRepoWithDocs(t)
+			writeFile(t, dir, "README.md", []byte("outside docs\n"))
+			writeFile(t, dir, ".gitattributes", []byte("README.md filter="+tc.driver+"\n"))
+			commitAll(t, dir, "bind filter outside docs")
+			sentinel := filepath.Join(t.TempDir(), "executed")
+			cmd := "printf x >> " + shellQuote(sentinel) + "; cat"
+			configureScope(t, dir, tc.scope, tc.driver, tc.field, cmd)
+			future := time.Now().Add(10 * time.Second)
+			if err := os.Chtimes(filepath.Join(dir, "README.md"), future, future); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(filepath.Join(dir, "docs/a.md"), future, future); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(filepath.Join(dir, ".git/index"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := inspectionRepo(t, dir)
+			headTree, err := r.HeadDocsTree(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if clean, err := r.DocsClean(context.Background()); err != nil || !clean {
+				t.Fatalf("%s DocsClean=(%t, %v), want (true, nil)", tc.scope, clean, err)
+			}
+			gotTree, err := r.WorktreeDocsTree(context.Background())
+			if err != nil || gotTree != headTree {
+				t.Fatalf("%s WorktreeDocsTree=(%q, %v), want %q", tc.scope, gotTree, err, headTree)
+			}
+			if _, err := os.Stat(sentinel); !os.IsNotExist(err) {
+				t.Fatalf("%s executed non-docs filter", tc.scope)
+			}
+			after, err := os.ReadFile(filepath.Join(dir, ".git/index"))
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatalf("%s modified real index", tc.scope)
 			}
 		})
 	}
+	t.Run("unscopable-driver", func(t *testing.T) {
+		dir, _ := newRepoWithDocs(t)
+		t.Setenv("GIT_CONFIG_COUNT", "1")
+		t.Setenv("GIT_CONFIG_KEY_0", "filter.bad=name.clean")
+		t.Setenv("GIT_CONFIG_VALUE_0", "must-not-run")
+		if _, err := inspectionRepo(t, dir).DocsClean(context.Background()); !errors.Is(err, gitx.ErrInspectionPolicyUnavailable) {
+			t.Fatalf("unscopable driver=%v, want ErrInspectionPolicyUnavailable", err)
+		}
+	})
 	t.Run("last-effective-value", func(t *testing.T) {
 		dir, _ := newRepoWithDocs(t)
+		writeFile(t, dir, ".gitattributes", []byte("docs/** filter=unused\n"))
+		commitAll(t, dir, "bind filter to docs")
 		gitRun(t, dir, "config", "--add", "filter.unused.clean", "must-not-run")
 		gitRun(t, dir, "config", "--add", "filter.unused.clean", "")
 		if clean, err := inspectionRepo(t, dir).DocsClean(context.Background()); err != nil || !clean {

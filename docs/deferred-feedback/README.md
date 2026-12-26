@@ -32,18 +32,6 @@ work.
   The distributed skill must retain its local references. Keep behavioral contract
   tests and real recovery scenarios; matching prose cannot replace them.
 
-## Legacy sync mode error codes
-
-- **Owner:** `syncFlags.mode` in `internal/interface/cli/sync.go` and the CLI
-  error contract in `docs/cli-json.md`.
-- **Impact:** The pre-existing abort/continue/rebase mode conflicts return
-  `internal` in JSON, while inspection conflicts return `invalid_arguments`.
-- **Reason for deferral:** Inspection preserves existing command error codes;
-  changing the legacy cases needs a separate compatibility decision.
-- **Re-entry:** When legacy argument classification is revised, wrap these
-  errors with the invalid-argument sentinel and verify their JSON codes,
-  unchanged human messages, and rejection before workspace effects.
-
 ## Completion observation provenance
 
 - **Owner:** `CompletionAssessment` in `internal/usecase/docsync` and the

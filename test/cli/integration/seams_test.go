@@ -582,6 +582,160 @@ esac`, root)
 	})
 }
 
+func TestInitAuthorEmailPrecedence(t *testing.T) {
+	t.Parallel()
+	baseEnv := hermeticSeamEnv()
+	fixedNow := time.Date(2026, 6, 4, 8, 0, 0, 0, time.UTC)
+
+	stripGitIdentity := func(env []string) []string {
+		out := make([]string, 0, len(env))
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "GIT_AUTHOR_") || strings.HasPrefix(kv, "GIT_COMMITTER_") {
+				continue
+			}
+			out = append(out, kv)
+		}
+		return out
+	}
+
+	readActorEmail := func(t *testing.T, appDir string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(appDir, wsstate.ConfigFileName))
+		if err != nil {
+			t.Fatalf("read %s: %v", wsstate.ConfigFileName, err)
+		}
+		var cfg struct {
+			ActorEmail string `json:"actor_email"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			t.Fatalf("unmarshal config: %v", err)
+		}
+		return cfg.ActorEmail
+	}
+
+	for _, tc := range []struct {
+		name           string
+		flagEmail      string
+		envAuthorEmail string
+		hasEnvAuthor   bool
+		envCommitter   string
+		authorCfg      string
+		userCfg        string
+		wantEmail      string
+		wantExit       int
+	}{
+		{
+			name:           "flag beats env and config",
+			flagEmail:      "flag@example.test",
+			envAuthorEmail: "env-author@example.test",
+			hasEnvAuthor:   true,
+			authorCfg:      "cfg-author@example.test",
+			userCfg:        "cfg-user@example.test",
+			wantEmail:      "flag@example.test",
+		},
+		{
+			name:           "GIT_AUTHOR_EMAIL beats author and user config",
+			envAuthorEmail: "env-author@example.test",
+			hasEnvAuthor:   true,
+			authorCfg:      "cfg-author@example.test",
+			userCfg:        "cfg-user@example.test",
+			wantEmail:      "env-author@example.test",
+		},
+		{
+			name:           "GIT_AUTHOR_EMAIL works with no git config email",
+			envAuthorEmail: "env-only@example.test",
+			hasEnvAuthor:   true,
+			wantEmail:      "env-only@example.test",
+		},
+		{
+			name:           "blank GIT_AUTHOR_EMAIL falls back to author.email",
+			envAuthorEmail: "   ",
+			hasEnvAuthor:   true,
+			authorCfg:      "cfg-author@example.test",
+			userCfg:        "cfg-user@example.test",
+			wantEmail:      "cfg-author@example.test",
+		},
+		{
+			name:           "blank GIT_AUTHOR_EMAIL falls back to user.email",
+			envAuthorEmail: "",
+			hasEnvAuthor:   true,
+			userCfg:        "cfg-user@example.test",
+			wantEmail:      "cfg-user@example.test",
+		},
+		{
+			name:      "author.email beats user.email",
+			authorCfg: "cfg-author@example.test",
+			userCfg:   "cfg-user@example.test",
+			wantEmail: "cfg-author@example.test",
+		},
+		{
+			name:      "user.email used when author.email unset",
+			userCfg:   "cfg-user@example.test",
+			wantEmail: "cfg-user@example.test",
+		},
+		{
+			name:         "fail closed with only GIT_COMMITTER_EMAIL set",
+			envCommitter: "committer@example.test",
+			wantExit:     1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			appDir, remoteDir, _ := initAppAndCanonical(t, baseEnv)
+			seamGit(t, appDir, baseEnv, "config", "--unset", "user.email")
+			if tc.authorCfg != "" {
+				seamGit(t, appDir, baseEnv, "config", "author.email", tc.authorCfg)
+			}
+			if tc.userCfg != "" {
+				seamGit(t, appDir, baseEnv, "config", "user.email", tc.userCfg)
+			}
+
+			customEnv := stripGitIdentity(baseEnv)
+			if tc.hasEnvAuthor {
+				customEnv = append(customEnv, "GIT_AUTHOR_EMAIL="+tc.envAuthorEmail)
+			}
+			if tc.envCommitter != "" {
+				customEnv = append(customEnv, "GIT_COMMITTER_EMAIL="+tc.envCommitter)
+			}
+
+			home := filepath.Join(t.TempDir(), "home")
+			exe := makeCustomExecutable(t, "email-bin")
+			env := makeSeamEnv(appDir, home, exe, fixedNow)
+			env.Environ = func() []string { return customEnv }
+			env.LookupEnv = func(key string) (string, bool) {
+				switch key {
+				case "SANHO_HOME":
+					return home, true
+				case "GIT_AUTHOR_EMAIL":
+					return tc.envAuthorEmail, tc.hasEnvAuthor
+				case "GIT_COMMITTER_EMAIL":
+					return tc.envCommitter, tc.envCommitter != ""
+				default:
+					return "", false
+				}
+			}
+
+			args := []string{"init", "--project", "email-proj", "--docs-repo-url", remoteDir}
+			if tc.flagEmail != "" {
+				args = append(args, "--actor-email", tc.flagEmail)
+			}
+			var stdout, stderr bytes.Buffer
+			code := cli.RunWithEnv(cli.BuildInfo{Version: "v0.0.0-test"}, env, args, &stdout, &stderr)
+			if code != tc.wantExit {
+				t.Fatalf("init exit = %d, want %d; stdout=%q stderr=%q", code, tc.wantExit, stdout.String(), stderr.String())
+			}
+			if tc.wantExit != 0 {
+				if _, err := os.Stat(filepath.Join(appDir, wsstate.ConfigFileName)); !os.IsNotExist(err) {
+					t.Fatalf("failed init created %s: %v", wsstate.ConfigFileName, err)
+				}
+				return
+			}
+			if got := readActorEmail(t, appDir); got != tc.wantEmail {
+				t.Fatalf("actor_email = %q, want %q", got, tc.wantEmail)
+			}
+		})
+	}
+}
+
 func TestEnvStdinInHookPrePush(t *testing.T) {
 	t.Parallel()
 	baseEnv := hermeticSeamEnv()

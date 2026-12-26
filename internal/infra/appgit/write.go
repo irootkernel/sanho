@@ -82,7 +82,7 @@ func (r *Repo) DocsClean(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	args := []string{"status", "--porcelain"}
-	if r.observation != nil {
+	if r.readPolicy != nil {
 		args = append(args, "--ignore-submodules=all")
 	}
 	res, err := run.Run(ctx, append(args, "--", literalPathspec(r.docsDir))...)

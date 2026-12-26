@@ -22,6 +22,15 @@ This file records concise shipped outcomes and the planned next stable release.
 - Use the pinned compiler for builds and child tests, and replace JavaScript
   CI Actions with shell checkout and project toolchain commands.
 
+### Fixed
+
+- Scope `sanho sync --inspect` external filter admission to the configured
+  docs directory and neutralize unrelated global filters (such as `git-lfs`
+  outside docs), align `sanho init` author email lookup with
+  `GIT_AUTHOR_EMAIL` / `author.email` / `user.email` fail-closed precedence,
+  and return `invalid_arguments` with unchanged human text for mutually
+  exclusive `sanho sync` mode flag conflicts.
+
 ## v0.2.10 - 2026-11-08
 
 ### Changed

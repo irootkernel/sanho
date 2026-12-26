@@ -17,15 +17,15 @@ import (
 // NewObservation binds the CLI observation runner and docs-scoped admission.
 func NewObservation(workDir, docsDir string, run *gitx.Runner) *Repo {
 	repo := New(workDir, docsDir, run)
-	repo.observation = &inspectionPolicy{}
+	repo.readPolicy = &inspectionPolicy{}
 	return repo
 }
 
 func (r *Repo) worktreeReader(ctx context.Context, run *gitx.Runner) (*gitx.Runner, error) {
-	if r.observation == nil {
-		return run, r.admitWorktreeRead(ctx, run)
+	if r.readPolicy == nil {
+		return run, nil
 	}
-	policy := r.observation
+	policy := r.readPolicy
 	policy.mu.Lock()
 	defer policy.mu.Unlock()
 

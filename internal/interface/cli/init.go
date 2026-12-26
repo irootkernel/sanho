@@ -33,6 +33,7 @@ import (
 	"github.com/irootkernel/sanho/internal/infra/appgit"
 	"github.com/irootkernel/sanho/internal/infra/canonical"
 	"github.com/irootkernel/sanho/internal/infra/fsx"
+	"github.com/irootkernel/sanho/internal/infra/gitx"
 	"github.com/irootkernel/sanho/internal/infra/registry"
 	"github.com/irootkernel/sanho/internal/infra/wsstate"
 
@@ -81,7 +82,7 @@ func newInitCmd() *cobra.Command {
 	cmd.Flags().StringVar(&opts.project, "project", "", "Project name (required)")
 	cmd.Flags().StringVar(&opts.docsRepoURL, "docs-repo-url", "", "Canonical docs repository URL (required unless the project is registered)")
 	cmd.Flags().StringVar(&opts.docsDir, "docs-dir", appgit.DefaultDocsDir, "Docs directory, relative to the repository root")
-	cmd.Flags().StringVar(&opts.actorEmail, "actor-email", "", "Email recorded on canonical commits (default: git config user.email)")
+	cmd.Flags().StringVar(&opts.actorEmail, "actor-email", "", "Email recorded on canonical commits (default: GIT_AUTHOR_EMAIL, git config author.email, or user.email)")
 	cmd.Flags().BoolVar(&opts.force, "force", false, "Replace an existing docs directory with canonical content")
 	cmd.Flags().BoolVarP(&opts.confirmed, "yes", "y", false, "Confirm destructive operations without prompting")
 	cmd.Flags().BoolVar(&opts.manageHooks, "manage-custom-hooks", false, "Manage a repository-local custom core.hooksPath or recognized Husky 9 hooks")
@@ -333,15 +334,28 @@ func refuseForceOnDirtyDocs(ctx context.Context, root, docsDir string) error {
 }
 
 func gitUserEmail(ctx context.Context, root string) (string, error) {
-	res, err := newGitRunner(ctx, root).RunExit(ctx, "config", "--get", "user.email")
-	if err != nil {
-		return "", fmt.Errorf("read git user.email: %w", err)
+	if email, ok := envFromContext(ctx).lookupEnv("GIT_AUTHOR_EMAIL"); ok {
+		if email = strings.TrimSpace(email); email != "" {
+			return email, nil
+		}
 	}
-	email := strings.TrimSpace(string(res.Stdout))
-	if res.ExitCode != 0 || email == "" {
-		return "", fmt.Errorf("no git user.email is configured; set it or pass --actor-email")
+	run := newGitRunner(ctx, root)
+	for _, key := range []string{"author.email", "user.email"} {
+		res, err := run.RunExit(ctx, "config", "--get", key)
+		if err != nil {
+			return "", fmt.Errorf("read git %s: %w", key, err)
+		}
+		if res.ExitCode == 0 {
+			if email := strings.TrimSpace(string(res.Stdout)); email != "" {
+				return email, nil
+			}
+			continue
+		}
+		if res.ExitCode != 1 {
+			return "", fmt.Errorf("read git %s: %w", key, &gitx.ExitError{Args: []string{"config", "--get", key}, Result: res})
+		}
 	}
-	return email, nil
+	return "", fmt.Errorf("no git author email is configured; set GIT_AUTHOR_EMAIL, author.email, or user.email, or pass --actor-email")
 }
 
 // establishBase implements the three head states described at the top of

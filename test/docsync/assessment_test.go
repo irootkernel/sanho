@@ -27,6 +27,9 @@ func TestAssessmentWholeDocsMarkersPrecedeFilterAdmission(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.appDir, ".gitignore"), []byte("docs/ignored.md\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(f.appDir, ".gitattributes"), []byte("docs/** filter=probe\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	f.writeDocs(t, map[string]string{
 		"untracked, [x]*.md": "<<<<<<< local\nleft\n=======\nright\n>>>>>>> upstream\n",
 		"ignored.md":         "<<<<<<< local\nleft\n=======\nright\n>>>>>>> upstream\n",

@@ -499,19 +499,27 @@ to paths outside the repository. A scratch index is not an execution sandbox.
 `WorktreeDocsTree()` runs `git add -A`, and `DocsClean()` uses `git status`;
 both require the inspection execution policy, not only the final comparison.
 
-The initial execution policy is deliberately conservative:
+The execution policy applies docs-scoped admission shared with observation
+reads:
 
 1. Before a reached check uses status, worktree normalization, or scratch
    staging, read effective Git configuration without invoking configured
    programs. Include system, global, repository, worktree, include/includeIf,
    and command/environment configuration with Git's normal precedence.
-2. If any effective `filter.<driver>.clean` or `filter.<driver>.process` has a
-   non-empty command, stop before the filter-capable operation with the
-   `inspection_unavailable` / `external_filter_configured` error. This first
-   implementation gates the configuration, even when that driver might not
-   apply to docs. Attribute-scoped exemptions are outside this Epic. Never run
-   a filter to discover whether it is harmless, and never disable conversion
-   and then describe raw-byte comparison as equivalent Git content.
+2. When effective configuration defines non-empty `filter.<driver>.clean` or
+   `filter.<driver>.process` commands, resolve effective `filter` attributes
+   across indexed and untracked non-ignored paths under the configured docs
+   directory (`git check-attr`). If any such driver applies to a docs path, stop
+   before the filter-capable operation with the
+   `inspection_unavailable` / `external_filter_configured` error. Never run a
+   filter to discover whether it is harmless, and never disable a
+   docs-applicable filter and then describe raw-byte comparison as equivalent
+   Git content. Neutralize configured drivers that do not apply to docs (such
+   as host-global `git-lfs` outside docs) with command-scoped
+   `-c filter.<driver>.clean= -c filter.<driver>.process= -c filter.<driver>.required=false`
+   overrides for the affected invocation; if a driver name contains `=` and
+   cannot be safely scoped, return `inspection_unavailable` /
+   `execution_policy_unavailable`.
 3. Apply inspection-only runner controls before any affected Git invocation:
    disable optional index-refresh writes, hooks (including scratch-index
    change hooks), fsmonitor services, external diff and textconv, Trace2 file
@@ -527,12 +535,14 @@ The initial execution policy is deliberately conservative:
    and exact path semantics. Do not substitute `HEAD`'s docs tree merely
    because status was clean; that shortcut is not part of this plan.
 
-The strict adapter rejects an indexed docs gitlink before status or scratch
-staging with `execution_policy_unavailable`. Git status can run a nested repository's
-filters even with recursion disabled, and the parent configuration check
-cannot establish that nested execution policy. Continue retains its ordinary
-Git behavior for submodules. Scratch staging also rejects any new gitlink
-created from an untracked embedded repository before returning a tree.
+The strict adapter rejects an indexed docs gitlink (`160000`) or an untracked
+nested Git repository (`.git`) under docs before status or scratch staging with
+`execution_policy_unavailable`, and passes `--ignore-submodules=all` to
+`git status`. Git status can otherwise run a nested repository's filters even
+with recursion disabled, and the parent configuration check cannot establish
+that nested execution policy. Continue retains its ordinary Git behavior for
+submodules. Scratch staging also rejects any new gitlink created from an
+untracked embedded repository before returning a tree.
 
 Keep the safety probe and affected invocations consistent. Check the effective
 execution configuration again before another filter-capable operation, and
@@ -692,18 +702,18 @@ They preserve application docs, the real index, refs, operation metadata,
 configuration, base, and sync note. Writers, hooks, and
 `check --require-clean` use their native Git policies.
 
-`status` checks effective attributes on tracked and untracked paths under
-the configured docs root before checking cleanliness or normalizing into a
-scratch index. An applicable external clean/process filter, an indexed
-gitlink, or an embedded repository blocks the operation. Git's built-in
-conversions still apply. Sanho suppresses unrelated external filters,
-including their `required` bits, for the affected invocation. When the clean
-check is blocked, status sets `working_copy.known: false` and uses `working_copy_unknown`
-where readiness depends on the missing fact. If only normalization is
-blocked, preserve the observed cleanliness and report `working_copy_unknown`
-for dependent pull readiness. Retain the existing readiness precedence.
-Stop the affected observation if a detected configuration change invalidates
-admission.
+`status` and `sync --inspect` share docs-scoped admission: they check
+effective attributes on tracked and untracked paths under the configured docs
+root before checking cleanliness or normalizing into a scratch index. An
+applicable external clean/process filter, an indexed gitlink, or an embedded
+repository blocks the operation. Git's built-in conversions still apply. Sanho
+suppresses unrelated external filters, including their `required` bits, for the
+affected invocation. When the clean check is blocked, status sets
+`working_copy.known: false` and uses `working_copy_unknown` where readiness
+depends on the missing fact. If only normalization is blocked, preserve the
+observed cleanliness and report `working_copy_unknown` for dependent pull
+readiness. Retain the existing readiness precedence. Stop the affected
+observation if a detected configuration change invalidates admission.
 
 Observation `FetchFromApp` uses the selected local app Git directory and
 restricts transport with `-c protocol.allow=never -c protocol.file.allow=always`

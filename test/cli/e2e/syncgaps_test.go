@@ -568,13 +568,35 @@ func TestTheThreeSyncModesAreMutuallyExclusive(t *testing.T) {
 	w := newWorld(t, defaultCanonicalDocs())
 	ws := w.setup("exclusive-flags")
 
-	for _, combination := range [][]string{
-		{"sync", "--abort", "--continue"},
-		{"sync", "--abort", "--rebase-onto", "HEAD"},
-		{"sync", "--continue", "--rebase-onto", "HEAD"},
+	for _, tc := range []struct {
+		args    []string
+		wantMsg string
+	}{
+		{[]string{"sync", "--abort", "--continue"}, "--abort and --continue cannot be combined"},
+		{[]string{"sync", "--abort", "--rebase-onto", "HEAD"}, "--abort and --rebase-onto cannot be combined"},
+		{[]string{"sync", "--abort", "--rebase-onto="}, "--abort and --rebase-onto cannot be combined"},
+		{[]string{"sync", "--continue", "--rebase-onto", "HEAD"}, "--continue and --rebase-onto cannot be combined"},
+		{[]string{"sync", "--continue", "--rebase-onto="}, "--continue and --rebase-onto cannot be combined"},
 	} {
-		res := ws.run(combination...)
-		requireExit(t, fmt.Sprintf("sanho %v", combination), res, 1)
-		requireContains(t, "refusal", res.combined(), "cannot be combined")
+		res := ws.run(tc.args...)
+		requireExit(t, fmt.Sprintf("sanho %v", tc.args), res, 1)
+		requireEqual(t, "plain stdout", res.stdout, "")
+		requireEqual(t, "plain stderr", res.stderr, "sanho: "+tc.wantMsg+"\n")
+
+		jsonArgs := append(append([]string{}, tc.args...), "--json")
+		jsonRes := ws.run(jsonArgs...)
+		requireExit(t, fmt.Sprintf("sanho %v", jsonArgs), jsonRes, 1)
+		requireEqual(t, "json stderr", jsonRes.stderr, "sanho: "+tc.wantMsg+"\n")
+		var envelope struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(jsonRes.stdout), &envelope); err != nil {
+			t.Fatalf("parse JSON envelope for %v: %v\n%s", jsonArgs, err, jsonRes.stdout)
+		}
+		requireEqual(t, "json error code", envelope.Error.Code, "invalid_arguments")
+		requireEqual(t, "json error message", envelope.Error.Message, tc.wantMsg)
 	}
 }

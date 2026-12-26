@@ -243,6 +243,10 @@ func newTooLargeError(message string) error {
 	return &wordedError{message: message, sentinel: markers.ErrTooLarge}
 }
 
+func newInvalidArgumentsError(message string) error {
+	return &wordedError{message: message, sentinel: errInvalidArguments}
+}
+
 // --- machine-readable errors (the JSON contract, F-M9) ------------------------------
 
 // errorJSON is the envelope a `--json` command prints on stdout when it

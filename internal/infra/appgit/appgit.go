@@ -61,8 +61,7 @@ type Repo struct {
 	hooks       HookConfig
 	executable  func() (string, error)
 	maxScanSize int64
-	inspection  *inspectionPolicy
-	observation *inspectionPolicy
+	readPolicy  *inspectionPolicy
 
 	emptyTreeOnce sync.Once
 	emptyTree     string
@@ -251,7 +250,7 @@ func (r *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 // there is simply nothing stamped to read.
 func (r *Repo) CommitTrailers(ctx context.Context, tip string, maxCount int) ([]provenance.CommitTrailers, error) {
 	args := []string{"log", "--max-count=" + strconv.Itoa(maxCount), "--format=" + commitRecordFormat}
-	if r.observation != nil {
+	if r.readPolicy != nil {
 		args = append(args, "--no-show-signature")
 	}
 	res, err := r.git.RunExit(ctx, append(args, tip)...)

@@ -531,11 +531,13 @@ sanho sync --inspect
 sanho sync --inspect --json
 ```
 
-`--inspect` is mutually exclusive with `--continue`, `--abort`, and
-`--rebase-onto`. Reject a supplied `--rebase-onto` even when its value is empty
-in an inspection invocation. Invalid combinations return `invalid_arguments`
-before any workspace mutation, clone creation, or network access. Inspection
-has no `--refresh`, repair, apply, or automatic completion option.
+`--inspect`, `--continue`, `--abort`, and `--rebase-onto` are mutually
+exclusive. A supplied `--rebase-onto` conflicts with each of the other three
+modes even when its value is empty. All
+invalid mode combinations return `invalid_arguments` (keeping the existing
+human error text) before any workspace mutation, clone creation, or network
+access. Inspection has no `--refresh`, repair, apply, or automatic completion
+option.
 
 Inspection diagnoses the active sync from the application repository and its
 worktree-local note. It needs neither a canonical clone nor network access.
@@ -544,8 +546,10 @@ base write, filesystem operation, or push will succeed. A missing clone or an
 unavailable canonical remote does not prevent inspection when the local
 objects needed for the assessment are present and its execution policy can
 safely obtain the required facts. Inspection does not run external clean or
-process filters. The initial policy conservatively refuses worktree evaluation
-when any such command is configured, even if it might not apply to docs; see
+process filters. It resolves effective `filter` attributes across indexed and
+untracked non-ignored paths under the configured docs directory, refusing only
+when a non-empty clean or process command applies to docs and neutralizing
+unrelated drivers (such as global `git-lfs` outside docs) for the read; see
 [the execution boundary](architecture.md#read-only-boundary). Built-in Git
 attribute conversions remain supported. This inspection restriction does not
 remove existing filter support from Continue.
@@ -683,7 +687,7 @@ This new code is limited to `sync --inspect` and has two stable reasons:
 
 | Reason | Meaning |
 |---|---|
-| `external_filter_configured` | Effective configuration contains a non-empty clean/process command; the initial conservative policy stops before a filter-capable read |
+| `external_filter_configured` | An effective non-empty clean/process filter command applies to an indexed or untracked non-ignored path under the configured docs directory; inspection stops before a filter-capable read |
 | `execution_policy_unavailable` | Required local-only, non-executing reader controls cannot be established, or a detected configuration change invalidates their admission |
 
 For both reasons, `paths` is `[]` and `recovery_id` is null. Configuration-level

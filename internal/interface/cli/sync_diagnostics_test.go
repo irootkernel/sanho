@@ -200,3 +200,75 @@ func TestRecoveryIDsBelongToExistingCatalogEntries(t *testing.T) {
 		t.Fatalf("recovery entries=%d", len(seen))
 	}
 }
+
+func TestSyncModeConflictsUseInvalidArgumentsWithUnchangedText(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		flags   syncFlags
+		wantMsg string
+	}{
+		{
+			name:    "abort-and-continue",
+			flags:   syncFlags{abort: true, proceed: true},
+			wantMsg: "--abort and --continue cannot be combined",
+		},
+		{
+			name:    "abort-and-rebase-onto",
+			flags:   syncFlags{abort: true, rebaseOnto: "HEAD", rebaseSupplied: true},
+			wantMsg: "--abort and --rebase-onto cannot be combined",
+		},
+		{
+			name:    "abort-and-empty-rebase-onto",
+			flags:   syncFlags{abort: true, rebaseSupplied: true},
+			wantMsg: "--abort and --rebase-onto cannot be combined",
+		},
+		{
+			name:    "continue-and-rebase-onto",
+			flags:   syncFlags{proceed: true, rebaseOnto: "HEAD", rebaseSupplied: true},
+			wantMsg: "--continue and --rebase-onto cannot be combined",
+		},
+		{
+			name:    "continue-and-empty-rebase-onto",
+			flags:   syncFlags{proceed: true, rebaseSupplied: true},
+			wantMsg: "--continue and --rebase-onto cannot be combined",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := tc.flags.mode()
+			if err == nil {
+				t.Fatalf("mode(%+v) succeeded, want error", tc.flags)
+			}
+			if !errors.Is(err, errInvalidArguments) {
+				t.Fatalf("errors.Is(err, errInvalidArguments) = false for %v", err)
+			}
+			if err.Error() != tc.wantMsg {
+				t.Fatalf("err.Error() = %q, want %q", err.Error(), tc.wantMsg)
+			}
+			var out, stderr bytes.Buffer
+			writeJSONError(&out, err)
+			var fields struct {
+				Error map[string]json.RawMessage `json:"error"`
+			}
+			if decErr := json.Unmarshal(out.Bytes(), &fields); decErr != nil {
+				t.Fatalf("decode JSON envelope: %v (%s)", decErr, out.String())
+			}
+			if len(fields.Error) != 2 {
+				t.Fatalf("error envelope field count = %d, want 2: %s", len(fields.Error), out.String())
+			}
+			var envelope errorJSON
+			if decErr := json.Unmarshal(out.Bytes(), &envelope); decErr != nil {
+				t.Fatalf("decode errorJSON: %v", decErr)
+			}
+			if envelope.Error.Code != codeInvalidArguments || envelope.Error.Message != tc.wantMsg {
+				t.Fatalf("envelope = %+v, want code=%q message=%q", envelope.Error, codeInvalidArguments, tc.wantMsg)
+			}
+			if code := renderError(&stderr, err); code != exitUser {
+				t.Fatalf("renderError exit = %d, want %d", code, exitUser)
+			}
+			if want := errorPrefix + tc.wantMsg + "\n"; stderr.String() != want {
+				t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+			}
+		})
+	}
+}

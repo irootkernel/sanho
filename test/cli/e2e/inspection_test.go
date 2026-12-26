@@ -325,6 +325,7 @@ func TestSyncInspectionWholeDocsPathsAndFilterPrecedence(t *testing.T) {
 	w := newWorld(t, defaultCanonicalDocs())
 	ws := conflictedSync(t, w)
 	ws.writeDocs(map[string]string{"api.md": "resolved\n", "a, \"한글\"\n.md": "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n"})
+	writeFile(t, ws.path(".gitattributes"), "docs/** filter=unused\n")
 	ws.git("config", "filter.unused.clean", "exit 79")
 	report := inspectUnchanged(t, ws)
 	want := []string{"docs/a, \"한글\"\n.md"}

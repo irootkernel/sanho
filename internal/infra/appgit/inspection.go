@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,43 +28,8 @@ func NewInspection(ctx context.Context, workDir, docsDir string, opts ...gitx.Op
 		return nil, err
 	}
 	r := New(workDir, docsDir, runner)
-	r.inspection = &inspectionPolicy{}
+	r.readPolicy = &inspectionPolicy{}
 	return r, nil
-}
-
-func (r *Repo) admitWorktreeRead(ctx context.Context, run *gitx.Runner) error {
-	if r.inspection == nil {
-		return nil
-	}
-	r.inspection.mu.Lock()
-	defer r.inspection.mu.Unlock()
-	configuration, err := r.git.EffectiveConfig(ctx)
-	if err != nil {
-		return fmt.Errorf("appgit: read inspection configuration: %w", err)
-	}
-	if r.inspection.configuration != nil && !maps.Equal(r.inspection.configuration, configuration) {
-		return fmt.Errorf("%w: effective configuration changed during inspection", gitx.ErrInspectionPolicyUnavailable)
-	}
-	for key, command := range configuration {
-		if strings.HasPrefix(key, "filter.") &&
-			(strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".process")) && command != "" {
-			return ErrExternalFilterConfigured
-		}
-	}
-	r.inspection.configuration = configuration
-	// Status can enter a submodule and invoke its independently configured
-	// filters even with submodule.recurse=false. Admit neither the real nor
-	// scratch index when that nested execution policy cannot be established.
-	entries, err := run.Run(ctx, "ls-files", "--stage", "-z", "--", ":(literal)"+r.docsDir)
-	if err != nil {
-		return fmt.Errorf("appgit: read inspection index: %w", err)
-	}
-	for _, entry := range strings.Split(string(entries.Stdout), "\x00") {
-		if strings.HasPrefix(entry, "160000 ") {
-			return fmt.Errorf("%w: docs contain a submodule", gitx.ErrInspectionPolicyUnavailable)
-		}
-	}
-	return nil
 }
 
 // docsSubtree distinguishes a genuinely absent path from unreadable tree objects.

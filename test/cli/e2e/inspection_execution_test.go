@@ -146,6 +146,43 @@ func TestSyncInspectionNeverStartsConfiguredFilters(t *testing.T) {
 	}
 }
 
+func TestSyncInspectionAdmitsGlobalLFSOutsideDocs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, defaultCanonicalDocs())
+	ws := conflictedSync(t, w)
+	ws.commitDocs("docs: resolve", map[string]string{"api.md": "resolved\n"})
+
+	sentinel := filepath.Join(w.root, "global-lfs-invoked")
+	program := filepath.Join(w.binDir, "lfs-probe")
+	writeExecutable(t, program, "#!/bin/sh\nprintf invoked > "+inspectionShellQuote(sentinel)+"\ncat\n")
+
+	globalCfg := filepath.Join(t.TempDir(), "gitconfig")
+	writeFile(t, globalCfg, "[filter \"lfs\"]\n\tclean = "+inspectionShellQuote(program)+"\n\tprocess = "+inspectionShellQuote(program)+"\n\trequired = true\n")
+	writeFile(t, ws.path(".gitattributes"), "README.md filter=lfs\n")
+	writeFile(t, ws.path("README.md"), "stat-dirty outside docs\n")
+	stamp := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(ws.path("README.md"), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	env := append(ws.env(), "GIT_CONFIG_GLOBAL="+globalCfg)
+
+	before := inspectionProtectedState(t, w, ws.path(".git", "objects"))
+	out := execute(t, ws.dir, env, cliBinary, "sync", "--inspect", "--json")
+	requireExit(t, "inspection with global LFS outside docs", out, 0)
+	if !strings.Contains(out.stdout, `"ready": true`) || fileExists(t, sentinel) ||
+		!reflect.DeepEqual(before, inspectionProtectedState(t, w, ws.path(".git", "objects"))) {
+		t.Fatalf("global LFS outside docs blocked inspection or mutated state: %+v", out)
+	}
+
+	writeFile(t, ws.path(".gitattributes"), "README.md filter=lfs\ndocs/api.md filter=lfs\n")
+	before = inspectionProtectedState(t, w, ws.path(".git", "objects"))
+	out = execute(t, ws.dir, env, cliBinary, "sync", "--inspect", "--json")
+	requireInspectionError(t, out, "inspection_unavailable", "external_filter_configured")
+	if fileExists(t, sentinel) || !reflect.DeepEqual(before, inspectionProtectedState(t, w, ws.path(".git", "objects"))) {
+		t.Fatal("docs-applicable global LFS executed or mutated protected state")
+	}
+}
+
 func TestSyncInspectionControlsApplyBeforeDiscoveryAndNestedReads(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, defaultCanonicalDocs())
