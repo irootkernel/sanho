@@ -294,6 +294,7 @@ push, or real-remote operation is part of this closeout.
 |---|---|---|---|
 | TASK-005 | Correct Sanho skill recovery guidance for rejected sync and push outcomes | Completed | None |
 | TASK-011 | Remove aquarium-dev integration | Completed | None |
+| TASK-023 | Unify read-only LFS inspection admission and CLI edge guards for v0.2.11 | Planned | None |
 
 TASK-005 checks Aquarium's Low review findings R8-06, R8-13, and R8-14 against
 current Sanho behavior. It clarifies the existing refresh authorization, the
@@ -314,3 +315,37 @@ scenarios. The review IDs are external findings, not Sanho roadmap IDs.
   source changes and host detachment gaps are reported separately to Aquarium.
   Final Task acceptance remains a separate Master decision.
 - Dependencies: None. Shared-manager retirement remains owned by Aquarium.
+
+### TASK-023: Unify read-only LFS inspection admission and CLI edge guards for v0.2.11
+
+- Parent Epic: None (standalone task).
+- Objective: Eliminate the false global `git-lfs` rejection in
+  `sanho sync --inspect` and align CLI environment/flag edge cases ahead of the
+  consolidated `sanho v0.2.11` Sync Window 1 release while preserving backward
+  compatibility for `sanho version --contract --json`.
+- Requirements: Replace `admitWorktreeRead`'s blanket global `filter.*.clean` /
+  `filter.*.process` refusal in `internal/infra/appgit/inspection.go` (and align
+  `worktreeReader` across `internal/infra/appgit/inspection.go` and
+  `internal/infra/appgit/observation.go`) with the `docs/`-scoped
+  `git check-attr` inspection and
+  `-c filter.<driver>.clean= -c filter.<driver>.process= -c filter.<driver>.required=false`
+  neutralization policy already proven in `observation.go`, updating affected
+  canonical filter-refusal documentation (`docs/architecture.md`,
+  `docs/cli-json.md`, `skills/use-sanho/references/inspection.md`,
+  `docs/implementation-tips/agent-skill-verification.md`) and
+  `TestInspectionConfigurationAdmission`; honor explicit Git author environment
+  precedence (`GIT_AUTHOR_EMAIL`, falling back to `git config` `author.email` /
+  `user.email` while continuing to fail closed when unset without consulting
+  `GIT_COMMITTER_EMAIL` or guessed `git var GIT_AUTHOR_IDENT` fallbacks) in
+  `internal/interface/cli/init.go` (`gitUserEmail`); normalize mutually
+  exclusive `--abort` / `--continue` / `--rebase-onto` flag conflicts in
+  `internal/interface/cli/sync.go` (`syncFlags.mode()`) to `invalid_arguments`
+  while keeping human error text unchanged (adopting and retiring
+  `docs/deferred-feedback/README.md`'s `Legacy sync mode error codes` entry);
+  and leave host `~/.local/bin/sanho` untouched while `Gul INIT-08` is active.
+- Acceptance: `make test` and `make test-deploy` pass with regression tests
+  covering global `git-lfs` hosts, real `docs/` filter rejection, explicit
+  `GIT_AUTHOR_EMAIL` precedence with fail-closed missing-email refusal, and
+  `invalid_arguments` flag-conflict parity; `make docs-check` and
+  `git --no-pager diff --check` pass with zero errors.
+- Dependencies: None.

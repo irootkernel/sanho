@@ -6,7 +6,14 @@ status.
 
 ## Future candidates
 
-No future candidates are currently registered.
+- **Wave 4A `sanho v0.3.0` (`TIDE` & single-pass Git observation alignment)**:
+  Consolidate status and inspection Git plumbing onto a single-pass read model
+  (reducing per-read Git subprocess invocations from `48-67` to `6-10`), retire
+  the legacy `v0.1` `sanhod` migration stack, align state paths with
+  `${SANHO_HOME:-${ROOT_KERNEL_HOME:-~/.root-kernel}/sanho}`, adopt
+  `aquarium-test-contract/v2` Mode 1, and align open-root `TIDE-1A` observation
+  with post-`INIT-08` Gul (`I4`). Keep unadopted until `Gul INIT-08` and the
+  consolidated `sanho v0.2.11` Sync Window 1 release complete.
 
 An unadopted `TODO-*.md` file represents one epic-sized idea. It has no Epic or
 Task identity until it is explicitly adopted into the canonical roadmap.
