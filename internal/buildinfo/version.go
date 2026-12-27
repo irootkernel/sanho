@@ -7,7 +7,7 @@ import (
 
 const (
 	// CurrentVersion is the planned stable version reported by source builds.
-	CurrentVersion     = "v0.2.10"
+	CurrentVersion     = "v0.2.11"
 	DevelopmentVersion = "dev"
 )
 
