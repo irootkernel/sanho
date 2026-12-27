@@ -6,30 +6,32 @@ This file records concise shipped outcomes and the planned next stable release.
 
 ### Added
 
-- Add global `-C` / `--directory <path>` target selection for workspace
-  commands and converge workspace discovery onto one shared path.
-- Add the `sanho version --contract --json` handshake and the
+- Add `-C` / `--directory <path>` worktree target selection for workspace
+  commands, rejecting target-less and non-runnable commands fail-closed.
+- Add the `sanho version --contract --json` observation handshake and the
   `siblings_status` availability field in `status --json`.
 
 ### Changed
 
-- Make `status`, `preview`, and `state` safe to poll and report
-  `observation_reads_hardened: true` in the handshake. Observation reads
-  preserve registry files and permissions, avoid optional application Git
-  locks, and block configured Git helpers on the protected paths.
+- Make `status`, `preview`, and `state` poll-safe without registry writes,
+  optional locks, or Git helpers, reporting `observation_reads_hardened: true`.
+- Update `skills/use-sanho` guidance for `-C`, `version --contract --json`,
+  `siblings_status`, and docs-scoped external filter admission.
 - Pin checkout Go and Python toolchains with mise and distribution locks;
   add explicit installation, upgrade, and identity commands.
-- Use the pinned compiler for builds and child tests, and replace JavaScript
-  CI Actions with shell checkout and project toolchain commands.
+- Use the pinned compiler for builds and child tests, replace JavaScript CI
+  Actions with shell checkout, and split `make test` from `make test-deploy`.
 
 ### Fixed
 
 - Scope `sanho sync --inspect` external filter admission to the configured
-  docs directory and neutralize unrelated global filters (such as `git-lfs`
-  outside docs), align `sanho init` author email lookup with
-  `GIT_AUTHOR_EMAIL` / `author.email` / `user.email` fail-closed precedence,
-  and return `invalid_arguments` with unchanged human text for mutually
-  exclusive `sanho sync` mode flag conflicts.
+  docs directory, neutralizing unrelated global filters such as `git-lfs`.
+- Align `sanho init` author email lookup with `GIT_AUTHOR_EMAIL`,
+  `author.email`, and `user.email` fail-closed precedence.
+- Return `invalid_arguments` with unchanged human text when mutually
+  exclusive `sanho sync` mode flags are combined.
+- Harden offline `sanho log` and `sanho show` reads to disable Git signature
+  verifiers (`--no-show-signature`) and lazy fetches (`--no-lazy-fetch`).
 
 ## v0.2.10 - 2026-11-08
 
