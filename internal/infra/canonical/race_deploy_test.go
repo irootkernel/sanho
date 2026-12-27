@@ -141,34 +141,42 @@ func TestDeployEnsureNeverExposesAPartialClone(t *testing.T) {
 	appGitDir := filepath.Join(app, ".git")
 	cloneDir := CloneDir(appGitDir)
 
+	started := make(chan struct{})
 	done := make(chan struct{})
 	var observations int
 	var problems []string
 	var mu sync.Mutex
 
+	observe := func() {
+		info, err := os.Stat(cloneDir)
+		if err != nil || !info.IsDir() {
+			return
+		}
+		mu.Lock()
+		observations++
+		if problem := describePartialClone(cloneDir); problem != "" {
+			problems = append(problems, problem)
+		}
+		mu.Unlock()
+	}
+
 	var watcher sync.WaitGroup
 	watcher.Add(1)
 	go func() {
 		defer watcher.Done()
+		close(started)
 		for {
 			select {
 			case <-done:
+				observe()
 				return
 			default:
 			}
-			info, err := os.Stat(cloneDir)
-			if err != nil || !info.IsDir() {
-				continue
-			}
-			mu.Lock()
-			observations++
-			if problem := describePartialClone(cloneDir); problem != "" {
-				problems = append(problems, problem)
-			}
-			mu.Unlock()
+			observe()
 		}
 	}()
 
+	<-started
 	store, err := Ensure(context.Background(), appGitDir, origin)
 	close(done)
 	watcher.Wait()
